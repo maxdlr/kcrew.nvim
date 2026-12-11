@@ -136,6 +136,12 @@ describe("kcrew.core.bots", function()
 	end)
 
 	describe("navigation", function()
+		before_each(function()
+			connection.state = function()
+				return "online"
+			end
+		end)
+
 		local function load(list)
 			listed = list
 			refresh()

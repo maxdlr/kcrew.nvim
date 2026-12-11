@@ -60,6 +60,14 @@ describe("loading kcrew", function()
 			"kcrew.ui.chat",
 			"kcrew.ui.input",
 			"kcrew.ui.sidebar",
+			"kcrew.core.presence",
+			"kcrew.core.context",
+			"kcrew.ui.send",
+			"kcrew.api.approvals",
+			"kcrew.api.questions",
+			"kcrew.api.socket",
+			"kcrew.api.frames",
+			"kcrew.core.live",
 			"kcrew.core.scheduler",
 		}) do
 			require(name)

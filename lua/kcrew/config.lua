@@ -12,6 +12,13 @@ local notify = require("kcrew.notify").notify
 ---@field follow "auto"|"always"|"never"
 ---@field poll_ms integer
 
+---@class KcrewApprovalConfig
+---@field confirm string[] Lua patterns: a tool call that matches asks for a second confirmation before it is approved
+
+---@class KcrewSendConfig
+---@field deny string[] File name globs whose content is never sent to a bot
+---@field templates { selection: string, file: string, diagnostics: string }
+
 ---@class KcrewNotifyConfig
 ---@field reply boolean
 ---@field approval boolean
@@ -28,6 +35,8 @@ local notify = require("kcrew.notify").notify
 ---@field default_bot string?
 ---@field history KcrewHistoryConfig
 ---@field chat KcrewChatConfig
+---@field approval KcrewApprovalConfig
+---@field send KcrewSendConfig
 ---@field notify KcrewNotifyConfig
 ---@field presence boolean
 ---@field menu { border_color: string }
@@ -51,6 +60,25 @@ local defaults = {
 		show_thinking = false,
 		follow = "auto",
 		poll_ms = 1000,
+	},
+	approval = {
+		confirm = {
+			"%f[%w]rm%s",
+			"git%s+push",
+			"git%s+reset%s+%-%-hard",
+			"git%s+clean",
+			"%f[%w]sudo%f[%W]",
+			"%f[%w]mkfs",
+			"%f[%w]dd%s+if=",
+		},
+	},
+	send = {
+		deny = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", "credentials*", ".netrc", ".npmrc" },
+		templates = {
+			selection = "{file}:{lines}\n```{filetype}\n{selection}\n```\n",
+			file = "File: {file}\n",
+			diagnostics = "Diagnostics for {file} (branch {branch}):\n{diagnostics}\n",
+		},
 	},
 	notify = { reply = true, approval = true, question = true, mute = false },
 	presence = false,
@@ -103,8 +131,31 @@ local function one_of(allowed)
 	}
 end
 
+---@return KcrewRule
+local function text_list()
+	return {
+		check = function(value)
+			if type(value) ~= "table" then
+				return false
+			end
+			for _, item in ipairs(value) do
+				if type(item) ~= "string" or item == "" then
+					return false
+				end
+			end
+			return true
+		end,
+		expected = "list of non-empty strings",
+	}
+end
+
 ---@type table<string, KcrewRule>
 local SCHEMA = {
+	["approval.confirm"] = text_list(),
+	["send.deny"] = text_list(),
+	["send.templates.selection"] = text(),
+	["send.templates.file"] = text(),
+	["send.templates.diagnostics"] = text(),
 	kirocrew_bin = text(),
 	["gateway.port"] = integer(1, 65535),
 	default_bot = text(),

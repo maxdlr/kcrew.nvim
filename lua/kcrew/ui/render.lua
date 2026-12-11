@@ -27,6 +27,8 @@ local UNKNOWN_WIDTH = 80
 
 ---@class KcrewRenderOpts
 ---@field bot_name string
+---@field approval KcrewApproval? Tool call waiting for a decision
+---@field question KcrewQuestionCard? Question waiting for an answer
 ---@field now integer? Epoch seconds
 
 ---@param ts integer?
@@ -148,6 +150,8 @@ local function push_message(message, opts, now, builder)
 		local head = string.format("▎ %s  %s", name, stamp)
 		if role == "assistant" then
 			head = head .. (message.streaming and " · …" or stats_suffix(message.stats))
+		elseif message.via then
+			head = head .. " · " .. message.via
 		end
 		push(builder, vim.trim(head), role == "user" and "KcrewUser" or "KcrewBot")
 		for _, line in ipairs(split(message.text)) do
@@ -157,6 +161,10 @@ local function push_message(message, opts, now, builder)
 		push_tool(builder, message.tool)
 	elseif role == "notice" then
 		push(builder, "ℹ " .. format.truncate((message.text:gsub("^%s*ℹ%s*", "")), 400), "KcrewNotice")
+	elseif role == "permission" then
+		push(builder, "⚿ " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
+	elseif role == "card" then
+		push(builder, "▤ card · " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
 	elseif role == "system" then
 		if message.stop then
 			local state = message.stop.state ~= "" and message.stop.state or "stopped"
@@ -168,6 +176,38 @@ local function push_message(message, opts, now, builder)
 		local raw = message.raw_role ~= "" and message.raw_role or "?"
 		push(builder, string.format("? %s  %s", raw, format.truncate(message.text, UNKNOWN_WIDTH)), "KcrewNotice")
 	end
+end
+
+---@param builder KcrewBuilder
+---@param approval KcrewApproval
+local function push_approval(builder, approval)
+	push(builder, "▌ Approval needed · " .. format.truncate(approval.tool, 100), "KcrewApproval")
+	local input = compact_input(approval.input)
+	if input ~= "" then
+		push(builder, "    " .. format.truncate(input, INPUT_WIDTH), "KcrewToolDetail")
+	end
+	push(builder, "  ga approve · gd refuse · go open in the app", "KcrewNotice")
+end
+
+---@param builder KcrewBuilder
+---@param card KcrewQuestionCard
+local function push_question(builder, card)
+	for position, item in ipairs(card.questions) do
+		local head = item.header ~= "" and (" · " .. item.header) or ""
+		push(builder, "▌ Question" .. head, "KcrewQuestion")
+		push(builder, "  " .. item.question)
+		for number, option in ipairs(item.options) do
+			local detail = option.description ~= "" and ("  " .. format.truncate(option.description, 80)) or ""
+			push(builder, string.format("  %d. %s%s", number, option.label, detail))
+		end
+		if item.multi then
+			push(builder, "  (several choices: answer in the app with go)", "KcrewNotice")
+		end
+		if position < #card.questions then
+			push(builder, "")
+		end
+	end
+	push(builder, "  gq answer · gx dismiss · go open in the app", "KcrewNotice")
 end
 
 ---@param messages KcrewMessage[]
@@ -187,6 +227,18 @@ function M.build(messages, opts)
 			unknown = unknown + 1
 		end
 		table.insert(index, { id = message.id, role = message.role, first = first, last = #builder.lines })
+	end
+	if opts.approval then
+		if #builder.lines > 0 then
+			push(builder, "")
+		end
+		push_approval(builder, opts.approval)
+	end
+	if opts.question then
+		if #builder.lines > 0 then
+			push(builder, "")
+		end
+		push_question(builder, opts.question)
 	end
 	return { lines = builder.lines, marks = builder.marks, folds = builder.folds, index = index, unknown = unknown }
 end

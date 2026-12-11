@@ -14,6 +14,8 @@ M.LINKS = {
 	KcrewTool = "Comment",
 	KcrewToolDetail = "Comment",
 	KcrewNotice = "Comment",
+	KcrewApproval = "DiagnosticWarn",
+	KcrewQuestion = "DiagnosticInfo",
 }
 
 ---@type table<KcrewBotState, string>

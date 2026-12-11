@@ -74,6 +74,43 @@ local function keymaps(buf, slug)
 	end, "close (the draft is kept)")
 end
 
+---@return string[] Project files, relative to the working directory
+local function project_files()
+	local result = vim
+		.system({ "git", "ls-files", "--cached", "--others", "--exclude-standard" }, { text = true })
+		:wait(2000)
+	if result.code == 0 and result.stdout then
+		return vim.split(vim.trim(result.stdout), "\n", { trimempty = true })
+	end
+	return vim.fn.globpath(".", "**/*", false, true)
+end
+
+---`completefunc` of the message box: `@` followed by the start of a path completes project files.
+---@param findstart integer
+---@param base string
+---@return integer|string[]
+function M.complete(findstart, base)
+	if findstart == 1 then
+		local line = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
+		local start = line:find("@[^%s@]*$")
+		return start and (start - 1) or -3
+	end
+	local prefix = base:gsub("^@", "")
+	local matches = {}
+	for _, path in ipairs(project_files()) do
+		if #matches >= 200 then
+			break
+		end
+		if
+			path:lower():find(prefix:lower(), 1, true)
+			and not require("kcrew.core.context").denied(path, require("kcrew.config").get().send.deny)
+		then
+			table.insert(matches, "@" .. path)
+		end
+	end
+	return matches
+end
+
 ---@param slug string
 ---@return integer
 local function buffer_for(slug)
@@ -87,6 +124,7 @@ local function buffer_for(slug)
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].filetype = "kcrewinput"
+	vim.bo[buf].completefunc = "v:lua.require'kcrew.ui.input'.complete"
 	buffers[slug] = buf
 	keymaps(buf, slug)
 	local group = vim.api.nvim_create_augroup("kcrew_input_" .. buf, { clear = true })
@@ -97,6 +135,12 @@ local function buffer_for(slug)
 			placeholder(buf, slug)
 		end,
 	})
+	vim.keymap.set(
+		"i",
+		"<C-f>",
+		"<C-x><C-u>",
+		{ buffer = buf, silent = true, desc = "Kcrew: complete a project file (@path)" }
+	)
 	vim.api.nvim_create_autocmd("BufWipeout", {
 		group = group,
 		buffer = buf,
@@ -111,8 +155,20 @@ local function buffer_for(slug)
 end
 
 ---@param slug string
-function M.open(slug)
+---@param opts { draft: string? }? `draft` is added to what is already typed, for the user to read, complete and send
+function M.open(slug, opts)
 	local buf = buffer_for(slug)
+	if opts and opts.draft then
+		local current = draft(buf)
+		local lines = vim.split(opts.draft, "\n", { plain = true })
+		if current ~= "" then
+			table.insert(lines, 1, "")
+			vim.api.nvim_buf_set_lines(buf, -1, -1, false, lines)
+		else
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+		end
+		placeholder(buf, slug)
+	end
 	local win = vim.fn.win_findbuf(buf)[1]
 	if win then
 		vim.api.nvim_set_current_win(win)
@@ -127,6 +183,8 @@ function M.open(slug)
 		opts.signcolumn = "no"
 		opts.winfixheight = true
 	end
+	local last = vim.api.nvim_buf_line_count(buf)
+	vim.api.nvim_win_set_cursor(0, { last, #(vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or "") })
 	vim.cmd.startinsert({ bang = true })
 end
 

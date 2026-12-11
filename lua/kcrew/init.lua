@@ -2,7 +2,8 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
-M.SUBCOMMANDS = { "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar" }
+M.SUBCOMMANDS =
+	{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar", "send", "mute" }
 
 ---@param opts table?
 ---@return string[] errors
@@ -17,7 +18,7 @@ function M.status()
 	local connection = require("kcrew.core.connection")
 	connection.connect(function()
 		local text, level = connection.describe()
-		notify("Status", text, level)
+		notify("Status", text .. "\n" .. require("kcrew.core.live").describe(), level)
 	end, { silent = true })
 end
 
@@ -89,6 +90,63 @@ function M.sidebar(_)
 	require("kcrew.ui.sidebar").toggle()
 end
 
+---@param args string? `[selection|file|diagnostics] [bot]`
+---@param range { line1: integer, line2: integer }? Set when the command was given a range
+function M.send(args, range)
+	local words = vim.split(vim.trim(args or ""), "%s+", { trimempty = true })
+	local kinds = require("kcrew.ui.send").KINDS
+	---@type string?, string?
+	local kind, slug
+	if words[1] and vim.tbl_contains(kinds, words[1]) then
+		kind, slug = words[1], words[2]
+	else
+		slug = words[1]
+	end
+	require("kcrew.ui.send").run(kind or (range and "selection" or "file"), slug, range)
+end
+
+---@param args string? Duration (`30m`, `2h`, `45s`) or `off`; empty shows the state
+function M.mute(args)
+	local presence = require("kcrew.core.presence")
+	local text = vim.trim(args or "")
+	if text == "" then
+		local left = presence.mute_left()
+		local state = left and string.format("Muted for %d more minute(s).", math.ceil(left / 60))
+			or (presence.muted() and "Muted by the `notify.mute` option." or "Not muted.")
+		return notify("Mute", state, vim.log.levels.INFO)
+	end
+	local seconds, err = presence.parse_duration(text)
+	if not seconds then
+		return notify("Mute", err or "invalid duration", vim.log.levels.ERROR)
+	end
+	presence.mute(seconds)
+	notify(
+		"Mute",
+		seconds > 0 and ("Notifications muted for " .. text .. ". The statusline keeps counting.")
+			or "Notifications back on.",
+		vim.log.levels.INFO
+	)
+end
+
+---@return string Text for lualine (empty when everything is calm)
+function M.statusline()
+	return require("kcrew.core.presence").statusline()
+end
+
+---@return string Name of the bot whose chat is the current buffer, for a tab or window title
+function M.title()
+	local slug = require("kcrew.ui.chat").current_slug()
+	if not slug then
+		return ""
+	end
+	for _, bot in ipairs(require("kcrew.core.bots").list()) do
+		if bot.slug == slug then
+			return bot.display
+		end
+	end
+	return slug
+end
+
 ---@param slug string?
 function M.stop(slug)
 	local name = target(slug)
@@ -102,10 +160,19 @@ end
 ---@return string[]
 function M.complete(arglead, cmdline)
 	local candidates = M.SUBCOMMANDS
-	if cmdline:match("^%s*%S+%s+chat%s") or cmdline:match("^%s*%S+%s+input%s") or cmdline:match("^%s*%S+%s+stop%s") then
-		candidates = vim.tbl_map(function(bot)
+	local function slugs()
+		return vim.tbl_map(function(bot)
 			return bot.slug
 		end, require("kcrew.core.bots").list())
+	end
+	if cmdline:match("^%s*%S+%s+send%s") then
+		candidates = vim.list_extend(vim.deepcopy(require("kcrew.ui.send").KINDS), slugs())
+	elseif
+		cmdline:match("^%s*%S+%s+chat%s")
+		or cmdline:match("^%s*%S+%s+input%s")
+		or cmdline:match("^%s*%S+%s+stop%s")
+	then
+		candidates = slugs()
 	end
 	return vim.tbl_filter(function(candidate)
 		return vim.startswith(candidate, arglead)
@@ -113,7 +180,8 @@ function M.complete(arglead, cmdline)
 end
 
 ---@param args string?
-function M.command(args)
+---@param range { line1: integer, line2: integer }?
+function M.command(args, range)
 	local name, rest = vim.trim(args or ""):match("^(%S*)%s*(.*)$")
 	if name == "" then
 		name = "status"
@@ -126,7 +194,7 @@ function M.command(args)
 		)
 		return
 	end
-	M[name](rest ~= "" and rest or nil)
+	M[name](rest ~= "" and rest or nil, range)
 end
 
 return M

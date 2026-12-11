@@ -89,6 +89,7 @@ end
 
 local function refresh()
 	bots.refresh(function(_, message)
+		require("kcrew.core.live").ensure()
 		if message and #bots.list() == 0 then
 			notify("Bots", message, vim.log.levels.WARN)
 		end
@@ -144,6 +145,7 @@ end
 
 function M.open()
 	highlights.setup()
+	require("kcrew.core.live").ensure()
 	if not buffer or not vim.api.nvim_buf_is_valid(buffer) then
 		create()
 	end

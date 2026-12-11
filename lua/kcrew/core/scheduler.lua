@@ -15,6 +15,7 @@ M.defer = default_defer
 ---@field active fun(): boolean True while a turn runs (or is about to)
 ---@field visible fun(): boolean
 ---@field fast_ms integer
+---@field live (fun(): boolean)? True while the WebSocket delivers the events: reads are then only a safety net
 
 ---@class KcrewWatchState
 ---@field watch KcrewWatch
@@ -32,7 +33,8 @@ local function schedule_next(key, state, generation)
 	if not watch.active() then
 		return
 	end
-	local delay = watch.visible() and watch.fast_ms or M.SLOW_MS
+	local fast = watch.visible() and not (watch.live and watch.live())
+	local delay = fast and watch.fast_ms or M.SLOW_MS
 	M.defer(delay, function()
 		if watches[key] ~= state or state.generation ~= generation or state.inflight then
 			return

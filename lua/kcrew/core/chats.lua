@@ -1,8 +1,11 @@
 local app = require("kcrew.api.app")
 local bots = require("kcrew.core.bots")
 local bus = require("kcrew.core.bus")
+local approvals = require("kcrew.api.approvals")
 local chat_api = require("kcrew.api.chat")
 local config = require("kcrew.config")
+local members = require("kcrew.api.members")
+local questions = require("kcrew.api.questions")
 local connection = require("kcrew.core.connection")
 local scheduler = require("kcrew.core.scheduler")
 
@@ -24,9 +27,23 @@ local M = {}
 ---@field grace integer Reads still made after a send even if the bot looks idle
 ---@field failures integer Consecutive failed background reads
 ---@field visible (fun(): boolean)? Tells whether a window shows the chat
+---@field stream { gen: string, seq: integer, parts: string[] }? Answer being streamed by the WebSocket
+---@field activity string? What the bot says it is doing ("Thinking…")
+---@field sent { text: string, at: integer }[] Messages sent from here, to tell them from those of other clients
+---@field foreign table<string, boolean> Identities of user messages sent from another client
+---@field approval KcrewApproval? Tool call waiting for the user
+---@field question KcrewQuestionCard? Question waiting for the user
+---@field deciding boolean A decision is being sent
 
 ---@type table<string, KcrewChat>
 local chats = {}
+
+---@type fun(): boolean
+local live_open = function()
+	return false
+end
+
+local SENT_WINDOW_S = 120
 
 local GRACE_READS = 3
 local MAX_FAILURES = 3
@@ -50,6 +67,9 @@ function M.get(slug)
 			sending = false,
 			grace = 0,
 			failures = 0,
+			sent = {},
+			foreign = {},
+			deciding = false,
 		}
 	end
 	return chats[slug]
@@ -79,6 +99,9 @@ local function ensure_watch(slug)
 	local chat = M.get(slug)
 	scheduler.register(slug, {
 		fast_ms = config.get().chat.poll_ms,
+		live = function()
+			return live_open()
+		end,
 		active = function()
 			return active(chat)
 		end,
@@ -133,6 +156,211 @@ function M.busy(slug)
 	return chat.running or chat.grace > 0
 end
 
+---@param fn fun(): boolean
+function M.set_live(fn)
+	live_open = fn
+end
+
+---@param slot_key string
+---@return KcrewChat?
+function M.by_slot(slot_key)
+	for _, chat in pairs(chats) do
+		if chat.slot_key == slot_key then
+			return chat
+		end
+	end
+	return nil
+end
+
+---@return KcrewChat[] Chats that have been read at least once
+function M.loaded()
+	local list = {}
+	for _, chat in pairs(chats) do
+		if chat.loaded then
+			table.insert(list, chat)
+		end
+	end
+	return list
+end
+
+---@param chat KcrewChat
+---@param gen string
+---@param seq integer
+---@param content string
+function M.stream_chunk(chat, gen, seq, content)
+	local stream = chat.stream
+	if not stream or stream.gen ~= gen then
+		stream = { gen = gen, seq = -1, parts = {} }
+		chat.stream = stream
+	end
+	if seq <= stream.seq then
+		return
+	end
+	stream.seq = seq
+	table.insert(stream.parts, content)
+	chat.running = true
+	chat.grace = 0
+end
+
+---@param chat KcrewChat
+function M.stream_end(chat)
+	chat.stream = nil
+	chat.activity = nil
+end
+
+---@param chat KcrewChat
+---@return KcrewMessage[] Messages to show: the history, with the streamed answer in place of the partial row
+function M.display(chat)
+	local stream = chat.stream
+	if not stream or #stream.parts == 0 then
+		return chat.messages
+	end
+	local list = {}
+	for _, message in ipairs(chat.messages) do
+		if not message.streaming then
+			table.insert(list, message)
+		end
+	end
+	table.insert(list, {
+		id = "stream",
+		role = "assistant",
+		raw_role = "assistant",
+		text = table.concat(stream.parts),
+		ts = os.time(),
+		streaming = true,
+	})
+	return list
+end
+
+---@param chat KcrewChat
+---@param state KcrewSlotState
+function M.apply_slot(chat, state)
+	local before = chat.approval and chat.approval.request_id
+	local after = state.approval and state.approval.request_id
+	chat.approval = state.approval
+	if before ~= after then
+		bus.emit("chat:updated", chat.slug)
+	end
+end
+
+---@param chat KcrewChat
+function M.clear_approval(chat)
+	if chat.approval then
+		chat.approval = nil
+		bus.emit("chat:updated", chat.slug)
+	end
+end
+
+---@param chat KcrewChat
+---@param card KcrewQuestionCard?
+function M.set_question(chat, card)
+	local before = chat.question and chat.question.ask_id
+	local after = card and card.ask_id
+	chat.question = card
+	if before ~= after then
+		bus.emit("chat:updated", chat.slug)
+	end
+end
+
+---Reads what waits for the user (approval, question) from the gateway.
+---@param slug string
+---@param cb fun()?
+function M.sync_pending(slug, cb)
+	local chat = M.get(slug)
+	local pending = 2
+	local function settle()
+		pending = pending - 1
+		if pending == 0 and cb then
+			cb()
+		end
+	end
+	members.slots(function(slots)
+		local state = slots and chat.slot_key and slots[chat.slot_key]
+		if state then
+			M.apply_slot(chat, state)
+		end
+		settle()
+	end)
+	if not chat.slot_key then
+		return settle()
+	end
+	questions.pending(chat.slot_key, function(card, err)
+		if not err then
+			M.set_question(chat, card)
+		end
+		settle()
+	end)
+end
+
+---@param slug string
+---@param action "approved"|"rejected"
+---@param cb fun(ok: boolean, message: string?)
+function M.decide(slug, action, cb)
+	local chat = M.get(slug)
+	local approval = chat.approval
+	if not approval or not chat.slot_key then
+		return cb(false, "Nothing is waiting for an approval.")
+	end
+	if chat.deciding then
+		return cb(false, "A decision is already being sent.")
+	end
+	if connection.state() == "online_readonly" then
+		return cb(false, "this gateway version is read-only for kcrew: nothing was decided")
+	end
+	chat.deciding = true
+	approvals.decide(chat.slot_key, approval.request_id, action, function(ok, err)
+		chat.deciding = false
+		if not ok then
+			return cb(false, err and err.message or "the decision was not sent")
+		end
+		if chat.approval and chat.approval.request_id == approval.request_id then
+			chat.approval = nil
+		end
+		chat.grace = GRACE_READS
+		ensure_watch(slug)
+		scheduler.kick(slug)
+		bus.emit("chat:updated", slug)
+		cb(true, nil)
+	end)
+end
+
+---@param chat KcrewChat
+---@return boolean
+function M.needs_confirmation(chat)
+	return chat.approval ~= nil and approvals.is_destructive(chat.approval, config.get().approval.confirm)
+end
+
+---@param slug string
+---@param answers table<string, string>?
+---@param cb fun(ok: boolean, message: string?)
+function M.answer(slug, answers, cb)
+	local chat = M.get(slug)
+	local card = chat.question
+	if not card or not chat.slot_key then
+		return cb(false, "No question is waiting.")
+	end
+	if connection.state() == "online_readonly" then
+		return cb(false, "this gateway version is read-only for kcrew: nothing was answered")
+	end
+	local function done(ok, err)
+		if not ok then
+			return cb(false, err and err.message or "the answer was not sent")
+		end
+		if chat.question and chat.question.ask_id == card.ask_id then
+			M.set_question(chat, nil)
+		end
+		chat.grace = GRACE_READS
+		ensure_watch(slug)
+		scheduler.kick(slug)
+		cb(true, nil)
+	end
+	if answers then
+		questions.answer(chat.slot_key, card.ask_id, answers, done)
+	else
+		questions.dismiss(chat.slot_key, card.ask_id, done)
+	end
+end
+
 ---@param messages KcrewMessage[]
 ---@return table<string, boolean>
 local function index(messages)
@@ -146,6 +374,29 @@ end
 ---@param chat KcrewChat
 ---@param page KcrewHistoryPage Newest page
 local function merge_newest(chat, page)
+	local now = os.time()
+	chat.sent = vim.tbl_filter(function(entry)
+		return now - entry.at < SENT_WINDOW_S
+	end, chat.sent)
+	for _, message in ipairs(page.messages) do
+		if message.role == "user" and chat.loaded and not chat.ids[message.id] and not chat.foreign[message.id] then
+			local matched
+			for position, entry in ipairs(chat.sent) do
+				if entry.text == vim.trim(message.text) then
+					matched = position
+					break
+				end
+			end
+			if matched then
+				table.remove(chat.sent, matched)
+			else
+				chat.foreign[message.id] = true
+			end
+		end
+		if chat.foreign[message.id] then
+			message.via = "another client"
+		end
+	end
 	local page_ids = index(page.messages)
 	local kept = 0
 	for position, message in ipairs(chat.messages) do
@@ -233,6 +484,8 @@ function M.refresh(slug, cb)
 				chat.loaded = true
 				if chat.running then
 					chat.grace = 0
+				else
+					chat.stream = nil
 				end
 				bus.emit("chat:updated", slug)
 				if active(chat) then
@@ -288,7 +541,12 @@ function M.send(slug, text, cb)
 	end
 	chat.sending = true
 	set_receipt(chat, "sending…")
+	local entry = { text = vim.trim(text), at = os.time() }
+	table.insert(chat.sent, entry)
 	local function fail(message)
+		chat.sent = vim.tbl_filter(function(candidate)
+			return candidate ~= entry
+		end, chat.sent)
 		chat.sending = false
 		set_receipt(chat, nil)
 		cb(false, message)
@@ -315,6 +573,27 @@ function M.send(slug, text, cb)
 			end)
 		end)
 	end)
+end
+
+---@param slug string
+function M.turn_done(slug)
+	local chat = M.get(slug)
+	chat.running = false
+	chat.grace = 0
+	M.stream_end(chat)
+	set_receipt(chat, nil)
+	bus.emit("chat:done", slug)
+	M.refresh(slug, function() end)
+end
+
+---Tells the gateway the user is reading this chat (the app then shows it as read).
+---@param slug string
+function M.mark_read(slug)
+	local chat = M.get(slug)
+	if not chat.slot_key then
+		return
+	end
+	bus.emit("chat:read", slug, chat.slot_key)
 end
 
 ---@param slug string

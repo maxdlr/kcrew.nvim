@@ -4,9 +4,11 @@ end
 vim.g.loaded_kcrew = true
 
 vim.api.nvim_create_user_command("Kcrew", function(opts)
-	require("kcrew").command(opts.args)
+	local range = opts.range > 0 and { line1 = opts.line1, line2 = opts.line2 } or nil
+	require("kcrew").command(opts.args, range)
 end, {
-	nargs = "?",
+	nargs = "*",
+	range = true,
 	desc = "Kcrew launcher, or run one of its subcommands",
 	complete = function(arglead, cmdline)
 		return require("kcrew").complete(arglead, cmdline)

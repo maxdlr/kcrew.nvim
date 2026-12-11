@@ -116,6 +116,18 @@ describe("kcrew.ui.render", function()
 			assert.are.equal("KcrewNotice", out.marks[1].group)
 		end)
 
+		it("renders a rich card as a one-line placeholder until KC-007", function()
+			local out = build({ message({ role = "card", raw_role = "card", text = "ui.show" }) })
+			assert.are.equal("▤ card · ui.show", out.lines[1])
+			assert.are.equal(0, out.unknown)
+		end)
+
+		it("renders a permission line as a dimmed notice", function()
+			local out = build({ message({ role = "permission", raw_role = "permission", text = "touch x" }) })
+			assert.are.equal("⚿ touch x", out.lines[1])
+			assert.are.equal(0, out.unknown)
+		end)
+
 		it("renders a stop event", function()
 			local out =
 				build({ message({ role = "system", raw_role = "system", stop = { state = "stopped", outcome = "soft" } }) })
@@ -168,6 +180,67 @@ describe("kcrew.ui.render", function()
 		it("returns the content lines of each fenced block", function()
 			local lines = { "intro", "```lua", "a", "b", "```", "text", "```", "open" }
 			assert.are.same({ { first = 3, last = 4 }, { first = 8, last = 8 } }, render.code_blocks(lines, 1, 8))
+		end)
+	end)
+
+	describe("pending decisions", function()
+		it("shows the approval block after the messages, with the keys", function()
+			local out = render.build({ message({ text = "hi" }) }, {
+				bot_name = "Mate",
+				now = NOW,
+				approval = {
+					tool = "touch x",
+					input = '{"command":"touch x"}',
+					kind = "",
+					request_id = "1",
+					request_mid = "",
+					origin = "native",
+				},
+			})
+			local text = table.concat(out.lines, "\n")
+			assert.is_truthy(text:find("▌ Approval needed · touch x", 1, true))
+			assert.is_truthy(text:find("    touch x", 1, true))
+			assert.is_truthy(text:find("ga approve · gd refuse", 1, true))
+			assert.are.equal(1, #out.index)
+		end)
+
+		it("shows the question with numbered options", function()
+			local out = render.build({}, {
+				bot_name = "Mate",
+				now = NOW,
+				question = {
+					ask_id = "q",
+					slot = "s",
+					questions = {
+						{
+							question = "Which color?",
+							header = "COLOR",
+							options = { { label = "Red", description = "" }, { label = "Blue", description = "calm" } },
+							multi = false,
+						},
+					},
+				},
+			})
+			assert.are.same({
+				"▌ Question · COLOR",
+				"  Which color?",
+				"  1. Red",
+				"  2. Blue  calm",
+				"  gq answer · gx dismiss · go open in the app",
+			}, out.lines)
+		end)
+
+		it("points to the app for a multiple choice", function()
+			local out = render.build({}, {
+				bot_name = "Mate",
+				now = NOW,
+				question = {
+					ask_id = "q",
+					slot = "s",
+					questions = { { question = "Pick", header = "", options = {}, multi = true } },
+				},
+			})
+			assert.is_truthy(table.concat(out.lines, "\n"):find("several choices", 1, true))
 		end)
 	end)
 end)

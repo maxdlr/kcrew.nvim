@@ -44,6 +44,36 @@ function M.refresh(cb)
 	end, { silent = true })
 end
 
+---@param slots table<string, KcrewSlotState> Decoded `slots` frame
+function M.apply_slots(slots)
+	if #state.list == 0 then
+		return
+	end
+	members.join(state.list, slots)
+	bus.emit("bots:updated", state.list)
+end
+
+---@param slug string
+function M.mark_read(slug)
+	for _, bot in ipairs(state.list) do
+		if bot.slug == slug and bot.unread then
+			bot.unread = false
+			bus.emit("bots:updated", state.list)
+		end
+	end
+end
+
+---@param slug string
+---@param bot_state KcrewBotState
+function M.mark(slug, bot_state)
+	for _, bot in ipairs(state.list) do
+		if bot.slug == slug then
+			bot.state = bot_state
+			bus.emit("bots:updated", state.list)
+		end
+	end
+end
+
 ---@return KcrewBot[] Stable order for navigation: by display name
 function M.ordered()
 	local sorted = vim.list_slice(M.list())

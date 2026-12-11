@@ -79,7 +79,7 @@ describe(":Kcrew", function()
 	it("completes the subcommands", function()
 		local completion = vim.fn.getcompletion("Kcrew ", "cmdline")
 		assert.are.same(
-			{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar" },
+			{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar", "send", "mute" },
 			completion
 		)
 	end)

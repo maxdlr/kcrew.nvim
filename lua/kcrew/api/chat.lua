@@ -5,7 +5,7 @@ local log = require("kcrew.log")
 
 local M = {}
 
----@alias KcrewRole "user"|"assistant"|"tool"|"notice"|"system"|"unknown"
+---@alias KcrewRole "user"|"assistant"|"tool"|"notice"|"system"|"card"|"permission"|"unknown"
 
 ---@class KcrewToolCall
 ---@field title string
@@ -34,6 +34,7 @@ local M = {}
 ---@field stats KcrewTurnStats?
 ---@field stop KcrewStop?
 ---@field streaming boolean? Partial answer of a turn still running
+---@field via string? Set when the message comes from another client
 
 ---@class KcrewHistoryPage
 ---@field messages KcrewMessage[] In the order the gateway sent them
@@ -44,7 +45,8 @@ local M = {}
 ---@field running boolean
 ---@field etag string?
 
-local ROLES = { user = true, assistant = true, tool = true, notice = true, system = true }
+local ROLES =
+	{ user = true, assistant = true, tool = true, notice = true, system = true, card = true, permission = true }
 local TOOL_PREFIX = "^Tool:%s*"
 
 ---@param value any

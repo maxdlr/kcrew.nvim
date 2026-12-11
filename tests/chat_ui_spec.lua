@@ -363,4 +363,134 @@ describe("kcrew.ui.chat", function()
 			assert.is_truthy(vim.api.nvim_buf_get_name(0):find("bot/zed", 1, true))
 		end)
 	end)
+
+	describe("decisions", function()
+		local chats, decided
+
+		before_each(function()
+			chats = require("kcrew.core.chats")
+			decided = {}
+			chats.decide = function(slug, action, cb)
+				table.insert(decided, { slug, action })
+				cb(true)
+			end
+		end)
+
+		local function approval(command)
+			return {
+				tool = "do it",
+				input = vim.json.encode({ command = command }),
+				kind = "",
+				request_id = "4",
+				request_mid = "",
+				origin = "native",
+			}
+		end
+
+		it("shows the pending approval in the chat and approves with ga", function()
+			local buf = open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
+			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+			assert.is_truthy(text:find("Approval needed", 1, true))
+			vim.api.nvim_feedkeys("ga", "x", false)
+			assert.are.same({ { "mate", "approved" } }, decided)
+		end)
+
+		it("refuses with gd", function()
+			open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
+			vim.api.nvim_feedkeys("gd", "x", false)
+			assert.are.same({ { "mate", "rejected" } }, decided)
+		end)
+
+		it("sends nothing on ga until a destructive command is confirmed, and puts Refuse first", function()
+			open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("rm -rf build") })
+			local menu
+			package.loaded["honcho"] = {
+				menu = function(title, items)
+					menu = { title = title, items = items }
+				end,
+			}
+			vim.api.nvim_feedkeys("ga", "x", false)
+			assert.are.same({}, decided)
+			assert.are.equal("Refuse", menu.items[1].label)
+			menu.items[2].action()
+			assert.are.same({ { "mate", "approved" } }, decided)
+			package.loaded["honcho"] = nil
+		end)
+
+		it("says so when ga is pressed with nothing pending", function()
+			open()
+			vim.api.nvim_feedkeys("ga", "x", false)
+			assert.are.same({}, decided)
+			assert.is_truthy(notified[#notified].message:find("Nothing is waiting", 1, true))
+		end)
+
+		it("answers a question through the menu, one choice per question", function()
+			local answers
+			chats.answer = function(_, given, cb)
+				answers = given
+				cb(true)
+			end
+			open()
+			chats.set_question(chats.get("mate"), {
+				ask_id = "q",
+				slot = "slot-mate",
+				questions = {
+					{
+						question = "Color?",
+						header = "C",
+						options = { { label = "Red", description = "" }, { label = "Blue", description = "" } },
+						multi = false,
+					},
+				},
+			})
+			package.loaded["honcho"] = {
+				menu = function(_, items)
+					items[2].action()
+				end,
+			}
+			vim.api.nvim_feedkeys("gq", "x", false)
+			assert.are.same({ ["Color?"] = "Blue" }, answers)
+			package.loaded["honcho"] = nil
+		end)
+
+		it("dismisses with gx", function()
+			local dismissed
+			chats.answer = function(_, given, cb)
+				dismissed = given == nil
+				cb(true)
+			end
+			open()
+			vim.api.nvim_feedkeys("gx", "x", false)
+			assert.is_true(dismissed)
+		end)
+	end)
+
+	it("lists the file references of a message in the quickfix list with gQ", function()
+		local root = vim.fn.resolve(vim.fn.tempname())
+		vim.fn.mkdir(root, "p")
+		vim.fn.writefile({ "x", "y", "z" }, root .. "/a.lua")
+		local previous = vim.fn.getcwd()
+		vim.cmd.cd(root)
+		replies = { page({ "see a.lua:2 and a.lua:3, not missing.lua:1" }) }
+		open()
+		vim.api.nvim_win_set_cursor(0, { 2, 0 })
+		vim.cmd("normal gQ")
+		local items = vim.fn.getqflist()
+		assert.are.equal(2, #items)
+		assert.are.equal(2, items[1].lnum)
+		assert.are.equal(3, items[2].lnum)
+		vim.cmd.cclose()
+		vim.cmd.cd(previous)
+		vim.fn.delete(root, "rf")
+	end)
+
+	it("says so when a message has no readable reference", function()
+		open()
+		vim.api.nvim_win_set_cursor(0, { 2, 0 })
+		vim.cmd("normal gQ")
+		assert.is_truthy(notified[#notified].message:find("No readable file reference", 1, true))
+	end)
 end)

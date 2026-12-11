@@ -247,6 +247,41 @@ describe("kcrew.core.chats", function()
 			assert.are.equal("injected", chats.get("mate").receipt)
 		end)
 
+		it("does not take a message sent from here for one of another client", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			chat_api.send = function(_, text, cb)
+				table.insert(pages, {
+					messages = { { id = "u1", role = "user", raw_role = "user", text = text } },
+					skipped = 0,
+					total = 2,
+					has_more = false,
+					next_before = 0,
+					running = true,
+					etag = '"n"',
+				})
+				refresh("mate")
+				cb({ kind = "started" })
+			end
+			send("mate", "from nvim")
+			assert.is_nil(chats.get("mate").messages[1].via)
+			table.insert(pages, {
+				messages = { { id = "u2", role = "user", raw_role = "user", text = "from the app" } },
+				skipped = 0,
+				total = 3,
+				has_more = false,
+				next_before = 0,
+				running = true,
+				etag = '"m"',
+			})
+			refresh("mate")
+			local last = chats.get("mate").messages[#chats.get("mate").messages]
+			assert.are.equal("another client", last.via)
+			table.insert(pages, page({ "u2", "x" }))
+			refresh("mate")
+			assert.are.equal("another client", chats.get("mate").messages[1].via)
+		end)
+
 		it("opens the thread of a bot without a chat before sending", function()
 			table.insert(pages, page({ "a" }))
 			send("fresh", "hello")
@@ -402,6 +437,161 @@ describe("kcrew.core.chats", function()
 			assert.is_true(ok)
 			assert.is_nil(calls.history[#calls.history].opts.etag)
 			assert.are.same({ "a", "z" }, ids_of(chats.get("mate")))
+		end)
+	end)
+
+	describe("decisions", function()
+		local approvals, questions, decided, answered
+
+		before_each(function()
+			require("kcrew.core.scheduler").reset()
+			approvals = require("kcrew.api.approvals")
+			questions = require("kcrew.api.questions")
+			decided, answered = {}, {}
+			approvals.decide = function(slot_key, request_id, action, cb)
+				table.insert(decided, { slot_key, request_id, action })
+				cb(true)
+			end
+			questions.answer = function(slot_key, ask_id, answers, cb)
+				table.insert(answered, { slot_key, ask_id, answers })
+				cb(true)
+			end
+			questions.dismiss = function(slot_key, ask_id, cb)
+				table.insert(answered, { slot_key, ask_id, "dismissed" })
+				cb(true)
+			end
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+		end)
+
+		local function pending()
+			chats.apply_slot(chats.get("mate"), {
+				approval = {
+					tool = "touch x",
+					input = '{"command":"touch x"}',
+					kind = "",
+					request_id = "4",
+					request_mid = "",
+					origin = "native",
+				},
+			})
+		end
+
+		---@param action "approved"|"rejected"
+		---@return boolean ok
+		---@return string? message
+		local function decide(action)
+			local done, ok, message = false, nil, nil
+			chats.decide("mate", action, function(o, m)
+				done, ok, message = true, o, m
+			end)
+			support.wait(function()
+				return done
+			end)
+			return ok, message
+		end
+
+		it("sends the decision for the pending approval, and only then clears it", function()
+			pending()
+			assert.is_true((decide("approved")))
+			assert.are.same({ { "slot-mate", "4", "approved" } }, decided)
+			assert.is_nil(chats.get("mate").approval)
+		end)
+
+		it("sends a refusal as `rejected`", function()
+			pending()
+			decide("rejected")
+			assert.are.equal("rejected", decided[1][3])
+		end)
+
+		it("never sends anything when nothing is pending", function()
+			local ok, message = decide("approved")
+			assert.is_false(ok)
+			assert.is_truthy(message:find("Nothing", 1, true))
+			assert.are.same({}, decided)
+		end)
+
+		it("keeps the approval visible when the decision fails", function()
+			pending()
+			approvals.decide = function(_, _, _, cb)
+				cb(nil, support.err("E_PROTOCOL", "refused"))
+			end
+			local ok, message = decide("approved")
+			assert.is_false(ok)
+			assert.are.equal("refused", message)
+			assert.are.equal("4", chats.get("mate").approval.request_id)
+		end)
+
+		it("refuses to decide on a read-only gateway", function()
+			pending()
+			connection.state = function()
+				return "online_readonly"
+			end
+			local ok = decide("approved")
+			assert.is_false(ok)
+			assert.are.same({}, decided)
+		end)
+
+		it("asks for a second confirmation of a destructive command only", function()
+			pending()
+			assert.is_false(chats.needs_confirmation(chats.get("mate")))
+			chats.apply_slot(chats.get("mate"), {
+				approval = {
+					tool = "rm",
+					input = '{"command":"rm -rf build"}',
+					kind = "",
+					request_id = "5",
+					request_mid = "",
+					origin = "native",
+				},
+			})
+			assert.is_true(chats.needs_confirmation(chats.get("mate")))
+		end)
+
+		it("announces a pending approval and its disappearance on the bus", function()
+			local seen = 0
+			require("kcrew.core.bus").on("chat:updated", function()
+				seen = seen + 1
+			end)
+			pending()
+			pending()
+			assert.are.equal(1, seen)
+			chats.clear_approval(chats.get("mate"))
+			assert.are.equal(2, seen)
+			assert.is_nil(chats.get("mate").approval)
+		end)
+
+		it("answers a question with the chosen labels, then clears it", function()
+			chats.set_question(chats.get("mate"), {
+				ask_id = "q1",
+				slot = "slot-mate",
+				questions = { { question = "Color?", header = "", options = {}, multi = false } },
+			})
+			local done, ok
+			chats.answer("mate", { ["Color?"] = "Blue" }, function(o)
+				done, ok = true, o
+			end)
+			support.wait(function()
+				return done
+			end)
+			assert.is_true(ok)
+			assert.are.same({ { "slot-mate", "q1", { ["Color?"] = "Blue" } } }, answered)
+			assert.is_nil(chats.get("mate").question)
+		end)
+
+		it("dismisses a question", function()
+			chats.set_question(chats.get("mate"), { ask_id = "q1", slot = "slot-mate", questions = {} })
+			chats.answer("mate", nil, function() end)
+			assert.are.equal("dismissed", answered[1][3])
+		end)
+
+		it("says so when no question is waiting", function()
+			local ok, message
+			chats.answer("mate", { x = "y" }, function(o, m)
+				ok, message = o, m
+			end)
+			assert.is_false(ok)
+			assert.is_truthy(message:find("No question", 1, true))
 		end)
 	end)
 end)

@@ -19,6 +19,7 @@ M.last_slug = nil
 ---@field slug string
 ---@field rendered KcrewRendered?
 ---@field loading_older boolean
+---@field unseen boolean? New content arrived while the reader was not at the bottom
 
 ---@type table<integer, KcrewView>
 local views = {}
@@ -78,6 +79,12 @@ local function paint_header(buf, view)
 	local summary = string.format("  %s  %d messages", state, chat.total)
 	if chat.receipt then
 		summary = summary .. " · " .. chat.receipt
+	end
+	if chat.activity and chat.running then
+		summary = summary .. " · " .. chat.activity
+	end
+	if view.unseen then
+		summary = summary .. " · ↓ new messages"
 	end
 	if chat.has_more then
 		summary = summary .. " · older messages above"
@@ -152,7 +159,12 @@ function M.render(buf)
 		return
 	end
 	local chat = chats.get(view.slug)
-	local rendered = render.build(chat.messages, { bot_name = bot_name(view.slug), now = os.time() })
+	local rendered = render.build(chats.display(chat), {
+		bot_name = bot_name(view.slug),
+		now = os.time(),
+		approval = chat.approval,
+		question = chat.question,
+	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
 		rendered.folds = { "0" }
@@ -160,6 +172,12 @@ function M.render(buf)
 	local anchors = {}
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		anchors[win] = capture(win, view)
+	end
+	local previous_lines = view.rendered and #view.rendered.lines or 0
+	for _, anchor in pairs(anchors) do
+		if not anchor.bottom and #rendered.lines > previous_lines then
+			view.unseen = true
+		end
 	end
 	view.rendered = rendered
 	write(buf, rendered.lines)
@@ -220,6 +238,7 @@ function M.reload(buf)
 	end
 	with_roster(function()
 		chats.refresh(view.slug, function(_, message)
+			require("kcrew.core.live").ensure()
 			if not vim.api.nvim_buf_is_valid(buf) then
 				return
 			end
@@ -232,6 +251,7 @@ function M.reload(buf)
 			if not view.rendered then
 				M.render(buf)
 			end
+			chats.sync_pending(view.slug)
 		end)
 	end)
 end
@@ -263,7 +283,7 @@ local function message_at(buf)
 	if not span or not position then
 		return nil, nil
 	end
-	return span, chats.get(view.slug).messages[position]
+	return span, chats.display(chats.get(view.slug))[position]
 end
 
 ---@param text string
@@ -292,6 +312,46 @@ local function open_ref()
 	end
 	vim.cmd.edit(vim.fn.fnameescape(path))
 	pcall(vim.api.nvim_win_set_cursor, 0, { ref.first, 0 })
+end
+
+---@param buf integer
+local function references_to_quickfix(buf)
+	local span = message_at(buf)
+	if not span then
+		return notify("Chat", "Put the cursor on a message first.", vim.log.levels.INFO)
+	end
+	local items = {}
+	for lnum, line in ipairs(vim.api.nvim_buf_get_lines(buf, span.first - 1, span.last, false)) do
+		for _, ref in ipairs(refs.extract(line)) do
+			local path = refs.resolve(ref.path, vim.fn.getcwd())
+			if path then
+				table.insert(items, { filename = path, lnum = ref.first, text = vim.trim(line) })
+			end
+		end
+		_ = lnum
+	end
+	if #items == 0 then
+		return notify("Chat", "No readable file reference in this message.", vim.log.levels.INFO)
+	end
+	vim.fn.setqflist({}, " ", { title = "Kcrew references", items = items })
+	vim.cmd.copen()
+end
+
+---@param lines string[]
+---@param first integer First content line of the block
+---@param last integer
+local function open_scratch(lines, first, last)
+	local fence = lines[first - 1] or ""
+	local language = fence:match("^%s*```%s*([%w_%-%+%.]+)")
+	vim.cmd.vnew()
+	local scratch = vim.api.nvim_get_current_buf()
+	vim.bo[scratch].buftype = "nofile"
+	vim.bo[scratch].bufhidden = "wipe"
+	vim.bo[scratch].swapfile = false
+	vim.api.nvim_buf_set_lines(scratch, 0, -1, false, vim.list_slice(lines, first, last))
+	if language then
+		vim.bo[scratch].filetype = language
+	end
 end
 
 ---@param buf integer
@@ -344,6 +404,100 @@ local function fresh_start(slug)
 	})
 end
 
+---@param slug string
+---@param action "approved"|"rejected"
+local function decide(slug, action)
+	chats.decide(slug, action, function(ok, message)
+		if not ok then
+			notify("Chat", message or "the decision was not sent", vim.log.levels.WARN)
+		end
+	end)
+end
+
+---@param slug string
+local function approve(slug)
+	local chat = chats.get(slug)
+	if not chat.approval then
+		return notify("Chat", "Nothing is waiting for an approval.", vim.log.levels.INFO)
+	end
+	if not chats.needs_confirmation(chat) then
+		return decide(slug, "approved")
+	end
+	require("honcho").menu("This looks destructive. Approve?", {
+		{
+			label = "Refuse",
+			desc = "safe choice",
+			action = function()
+				decide(slug, "rejected")
+			end,
+		},
+		{
+			label = "Approve anyway",
+			desc = chat.approval.tool,
+			action = function()
+				decide(slug, "approved")
+			end,
+		},
+		{ label = "Decide later", action = function() end },
+	})
+end
+
+---@param slug string
+local function answer(slug)
+	local card = chats.get(slug).question
+	if not card then
+		return notify("Chat", "No question is waiting.", vim.log.levels.INFO)
+	end
+	local answers = {}
+	local function ask(position)
+		local item = card.questions[position]
+		if not item then
+			return chats.answer(slug, answers, function(ok, message)
+				if not ok then
+					notify("Chat", message or "the answer was not sent", vim.log.levels.WARN)
+				end
+			end)
+		end
+		if item.multi then
+			return notify("Chat", "This question takes several choices: answer it in the app (go).", vim.log.levels.INFO)
+		end
+		local menu = {}
+		for _, option in ipairs(item.options) do
+			table.insert(menu, {
+				label = option.label,
+				desc = option.description,
+				action = function()
+					answers[item.question] = option.label
+					ask(position + 1)
+				end,
+			})
+		end
+		table.insert(menu, {
+			label = "Other…",
+			desc = "type your own answer",
+			action = function()
+				vim.ui.input({ prompt = item.question .. " " }, function(text)
+					if text and vim.trim(text) ~= "" then
+						answers[item.question] = vim.trim(text)
+						ask(position + 1)
+					end
+				end)
+			end,
+		})
+		require("honcho").menu(item.header ~= "" and item.header or "Question", menu)
+	end
+	ask(1)
+end
+
+---@param slug string
+local function dismiss(slug)
+	chats.answer(slug, nil, function(ok, message)
+		if not ok then
+			notify("Chat", message or "the question was not dismissed", vim.log.levels.WARN)
+		end
+	end)
+end
+
 ---@param buf integer
 local function menu(buf)
 	local view = view_of(buf)
@@ -374,6 +528,19 @@ local function menu(buf)
 			disabled = not block and "no code block here" or false,
 			action = function()
 				copy(table.concat(vim.list_slice(lines, block.first, block.last), "\n"), "the code block")
+			end,
+		},
+		{
+			label = "Open the code block in a scratch buffer",
+			disabled = not block and "no code block here" or false,
+			action = function()
+				open_scratch(lines, block.first, block.last)
+			end,
+		},
+		{
+			label = "List the file references (quickfix)",
+			action = function()
+				references_to_quickfix(buf)
 			end,
 		},
 		{
@@ -474,12 +641,29 @@ local function keymaps(buf)
 	map("go", function()
 		open_in_app(buf)
 	end, "open in the app")
+	map("gQ", function()
+		references_to_quickfix(buf)
+	end, "file references to the quickfix list")
 	map("]b", function()
 		M.go("next")
 	end, "next bot")
 	map("[b", function()
 		M.go("prev")
 	end, "previous bot")
+	local function slug_map(lhs, fn, desc)
+		map(lhs, function()
+			local view = view_of(buf)
+			if view then
+				fn(view.slug)
+			end
+		end, desc)
+	end
+	slug_map("ga", approve, "approve the tool call")
+	slug_map("gd", function(slug)
+		decide(slug, "rejected")
+	end, "refuse the tool call")
+	slug_map("gq", answer, "answer the question")
+	slug_map("gx", dismiss, "dismiss the question")
 	map("i", function()
 		local view = view_of(buf)
 		if view then
@@ -520,6 +704,8 @@ function M.attach(buf, slug)
 	pcall(vim.treesitter.language.register, "markdown", "kcrew")
 	pcall(vim.treesitter.start, buf, "markdown")
 	keymaps(buf)
+	require("kcrew.core.live").ensure()
+	require("kcrew.core.presence").start()
 	chats.follow(slug, function()
 		return #vim.fn.win_findbuf(buf) > 0
 	end)
@@ -527,6 +713,9 @@ function M.attach(buf, slug)
 		bus.on("chat:updated", function(updated)
 			if updated == slug and vim.api.nvim_buf_is_valid(buf) then
 				M.render(buf)
+				if vim.api.nvim_get_current_buf() == buf then
+					chats.mark_read(slug)
+				end
 			end
 		end),
 		bus.on("chat:receipt", function(updated)
@@ -555,6 +744,7 @@ function M.attach(buf, slug)
 		callback = function()
 			if view_of(buf) and view_of(buf).rendered then
 				M.reload(buf)
+				chats.mark_read(slug)
 			end
 		end,
 	})
@@ -564,6 +754,11 @@ function M.attach(buf, slug)
 		callback = function()
 			if vim.fn.line(".") <= 2 then
 				load_older(buf)
+			end
+			local view = view_of(buf)
+			if view and view.unseen and vim.fn.line(".") >= vim.fn.line("$") then
+				view.unseen = false
+				paint_header(buf, view)
 			end
 		end,
 	})

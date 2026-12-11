@@ -1,4 +1,5 @@
 local client = require("kcrew.gateway.client")
+local approvals = require("kcrew.api.approvals")
 local errors = require("kcrew.gateway.errors")
 local log = require("kcrew.log")
 
@@ -25,6 +26,7 @@ local M = {}
 ---@field pending_approval boolean
 ---@field needs_input boolean
 ---@field unread boolean
+---@field approval KcrewApproval? Tool call waiting for a decision
 
 ---@param value any
 ---@return string
@@ -99,6 +101,7 @@ function M.decode_slots(payload)
 				pending_approval = row.pending_approval == true,
 				needs_input = row.needs_input == true,
 				unread = text(row.unread_ts) ~= "",
+				approval = row.pending_approval == true and approvals.decode(row.pending_approval_info) or nil,
 			}
 		end
 	end
@@ -172,6 +175,19 @@ function M.list(cb)
 			slots, slots_err = nil, errors.new("E_PROTOCOL", "Bots", "the slot list answered HTTP " .. response.status)
 		end
 		settle()
+	end)
+end
+
+---@param cb fun(slots: table<string, KcrewSlotState>?, err: KcrewGatewayError?)
+function M.slots(cb)
+	client.request({ method = "GET", path = "/api/chat/slots", auth = "cookie" }, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		if response.status ~= 200 then
+			return cb(nil, errors.new("E_PROTOCOL", "Bots", "the slot list answered HTTP " .. response.status))
+		end
+		cb(M.decode_slots(response.json), nil)
 	end)
 end
 
