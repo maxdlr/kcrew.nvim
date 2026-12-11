@@ -157,6 +157,52 @@ describe("loading states", function()
 			assert.are.equal(windows, #vim.api.nvim_tabpage_list_wins(0))
 		end)
 
+		it("draws the loading state in the chat, where the answer will appear, and not in a float", function()
+			local ui = require("kcrew.ui.chat")
+			ui.reset()
+			ui.open("mate")
+			support.wait(function()
+				return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] ~= "Loading…"
+			end)
+			local buf = vim.api.nvim_get_current_buf()
+			local windows = #vim.api.nvim_tabpage_list_wins(0)
+			local chat = chats.get("mate")
+			chat.running = true
+			ui.render(buf)
+			assert.is_true(activity.paint())
+			local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+			assert.are.equal("  …", lines[#lines])
+			assert.are.equal(windows, #vim.api.nvim_tabpage_list_wins(0))
+			local marks = vim.api.nvim_buf_get_extmarks(buf, activity.INLINE_NAMESPACE, 0, -1, { details = true })
+			assert.are.equal(1, #marks)
+			assert.are.equal(#lines - 1, marks[1][2])
+			assert.is_truthy(marks[1][4].virt_text[1][1]:find("Thinking…", 1, true))
+			chat.running = false
+			ui.render(buf)
+			assert.is_false(activity.paint())
+			assert.are.equal(0, #vim.api.nvim_buf_get_extmarks(buf, activity.INLINE_NAMESPACE, 0, -1, {}))
+		end)
+
+		it("puts a spinner beside the message that is being sent and shows it in the feed at once", function()
+			local ui = require("kcrew.ui.chat")
+			ui.reset()
+			ui.open("mate")
+			support.wait(function()
+				return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] ~= "Loading…"
+			end)
+			local buf = vim.api.nvim_get_current_buf()
+			chat_api.send = function() end
+			chats.send("mate", "hello feed", function() end)
+			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+			assert.is_truthy(text:find("hello feed", 1, true))
+			activity.paint()
+			local found = false
+			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, activity.INLINE_NAMESPACE, 0, -1, { details = true })) do
+				found = found or mark[4].virt_text[1][1]:find("sending…", 1, true) ~= nil
+			end
+			assert.is_true(found)
+		end)
+
 		it("starts by itself when a message is being sent, and stops by itself", function()
 			local ui = require("kcrew.ui.chat")
 			ui.reset()

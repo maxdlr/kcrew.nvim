@@ -134,6 +134,23 @@ describe("kcrew.ui.render", function()
 			assert.are.equal(0, out.unknown)
 		end)
 
+		it("marks a message that is not confirmed yet in the index, and writes it like any other", function()
+			local out = build({ message({ role = "user", raw_role = "user", text = "hi", pending = "sending…" }) })
+			assert.are.equal("  hi", out.lines[2])
+			assert.are.equal("sending…", out.index[1].pending)
+		end)
+
+		it("reserves the place of the answer after the last message", function()
+			local out = render.build(
+				{ message({ role = "user", raw_role = "user", text = "hi" }) },
+				{ bot_name = "Mate", now = 1796990400, placeholder = true }
+			)
+			assert.are.equal("▎ Mate", out.lines[#out.lines - 1])
+			assert.are.equal("  …", out.lines[#out.lines])
+			assert.is_true(out.index[#out.index].placeholder)
+			assert.are.equal(#out.lines, out.index[#out.index].last)
+		end)
+
 		it("renders a stop event", function()
 			local out =
 				build({ message({ role = "system", raw_role = "system", stop = { state = "stopped", outcome = "soft" } }) })

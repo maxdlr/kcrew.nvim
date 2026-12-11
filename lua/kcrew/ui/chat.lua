@@ -21,6 +21,7 @@ M.last_slug = nil
 ---@field rendered KcrewRendered?
 ---@field loading_older boolean
 ---@field unseen boolean? New content arrived while the reader was not at the bottom
+---@field pending_key string? What the last render showed of the unconfirmed state (placeholder, pending messages)
 
 ---@type table<string, string> Highlight of the gutter mark by role
 local SIGN_GROUPS = {
@@ -186,6 +187,7 @@ function M.render(buf)
 		approval = chat.approval,
 		question = chat.question,
 		cards = require("kcrew.core.cards").all(),
+		placeholder = chats.wants_placeholder(chat),
 	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
@@ -202,6 +204,7 @@ function M.render(buf)
 		end
 	end
 	view.rendered = rendered
+	view.pending_key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
 	write(buf, rendered.lines)
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	for _, mark in ipairs(rendered.marks) do
@@ -618,7 +621,12 @@ local function fork_scope(message, chat)
 	if not chat.slot_key or #chat.messages == 0 then
 		return nil
 	end
-	if message and (message.role == "user" or message.role == "assistant") and not message.id:find("|", 1, true) then
+	if
+		message
+		and (message.role == "user" or message.role == "assistant")
+		and not message.pending
+		and not message.id:find("|", 1, true)
+	then
 		return "message"
 	end
 	return "all"
@@ -908,6 +916,11 @@ function M.attach(buf, slug)
 			local view = view_of(buf)
 			if updated == slug and view and view.rendered and vim.api.nvim_buf_is_valid(buf) then
 				paint_header(buf, view)
+				local chat = chats.get(slug)
+				local key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
+				if key ~= view.pending_key then
+					M.render(buf)
+				end
 			end
 		end),
 		bus.on("cards:updated", function()
@@ -1063,6 +1076,27 @@ function M.each_window(fn)
 			end
 		end
 	end
+end
+
+---Moves every window that shows the chat to its last line, as a conversation does when you speak.
+---@param slug string
+function M.scroll_to_bottom(slug)
+	local buf = buffers[slug]
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	local last = vim.api.nvim_buf_line_count(buf)
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		pcall(vim.api.nvim_win_set_cursor, win, { last, 0 })
+	end
+end
+
+---@param slug string
+---@return KcrewRendered? What the chat of that bot or conversation shows now
+function M.rendered(slug)
+	local buf = buffers[slug]
+	local view = buf and view_of(buf)
+	return view and view.rendered or nil
 end
 
 ---@return string? Slug of the chat shown in the current buffer

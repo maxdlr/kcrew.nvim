@@ -69,6 +69,8 @@ describe("loading kcrew", function()
 			"kcrew.ui.chats",
 			"kcrew.api.inspect",
 			"kcrew.api.cards",
+			"kcrew.api.ops",
+			"kcrew.ui.ops",
 			"kcrew.core.cards",
 			"kcrew.ui.inspect",
 			"kcrew.ui.send",

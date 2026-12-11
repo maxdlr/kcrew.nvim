@@ -1,0 +1,37 @@
+{
+  "by": "day",
+  "days": 3,
+  "from": "2026-12-09",
+  "to": "2026-12-11",
+  "totals": {
+    "credits": 26.588384,
+    "cost": null,
+    "turns": 60,
+    "tokens": null
+  },
+  "rows": [
+    {
+      "key": "2026-12-09",
+      "credits": 0.0,
+      "cost": null,
+      "turns": 0,
+      "tokens": null
+    },
+    {
+      "key": "2026-12-10",
+      "credits": 0.068937,
+      "cost": null,
+      "turns": 1,
+      "tokens": null
+    },
+    {
+      "key": "2026-12-11",
+      "credits": 26.519447,
+      "cost": null,
+      "turns": 59,
+      "tokens": null
+    }
+  ],
+  "truncated": false,
+  "complete_from": null
+}

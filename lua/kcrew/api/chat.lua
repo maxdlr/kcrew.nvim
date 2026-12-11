@@ -45,6 +45,7 @@ local M = {}
 ---@field card KcrewCardRef?
 ---@field streaming boolean? Partial answer of a turn still running
 ---@field via string? Set when the message comes from another client
+---@field pending string? Local message the gateway has not confirmed yet: what is happening to it (`sending…`, `queued`, or empty once it is on its way)
 
 ---@class KcrewHistoryPage
 ---@field messages KcrewMessage[] In the order the gateway sent them

@@ -6,6 +6,7 @@ local format = require("kcrew.ui.format")
 local M = {}
 
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_activity")
+M.INLINE_NAMESPACE = vim.api.nvim_create_namespace("kcrew_activity_inline")
 M.TICK_MS = 100
 
 local FRAMES = {
@@ -24,6 +25,10 @@ local GROUPS = {
 	question = "KcrewActivityAttention",
 	stopping = "KcrewActivityAttention",
 }
+
+---Phases whose loading state is drawn in the conversation, where the answer will appear.
+---@type table<KcrewPhaseKind, boolean>
+local INLINE = { sending = true, waiting = true, thinking = true, tool = true }
 
 ---@class KcrewIndicator
 ---@field buf integer
@@ -44,6 +49,44 @@ function M.text(phase, tick)
 	local elapsed = phase.elapsed and (" · " .. format.elapsed(phase.elapsed)) or ""
 	return string.format(" %s %s%s ", frame, format.truncate(phase.label, 50), elapsed),
 		GROUPS[phase.kind] or "KcrewActivity"
+end
+
+---Draws the loading states in the chat itself: a spinner beside the message that is being sent, and in the place
+---of the answer. Returns whether the place of the answer is drawn, which makes the floating indicator useless.
+---@param buf integer
+---@param slug string
+---@param phase KcrewPhase?
+---@param tick integer
+---@return boolean
+local function paint_inline(buf, slug, phase, tick)
+	vim.api.nvim_buf_clear_namespace(buf, M.INLINE_NAMESPACE, 0, -1)
+	local rendered = phase and require("kcrew.ui.chat").rendered(slug)
+	if not phase or not rendered then
+		return false
+	end
+	local icons = FRAMES[config.get().style.icons] or FRAMES.nerd
+	local frame = icons[tick % #icons + 1]
+	local drawn = false
+	for _, span in ipairs(rendered.index) do
+		if span.placeholder and INLINE[phase.kind] then
+			local elapsed = phase.elapsed and (" · " .. format.elapsed(phase.elapsed)) or ""
+			vim.api.nvim_buf_set_extmark(buf, M.INLINE_NAMESPACE, span.last - 1, 0, {
+				virt_text = { { frame .. " " .. format.truncate(phase.label, 50) .. elapsed, GROUPS[phase.kind] } },
+				virt_text_pos = "overlay",
+				virt_text_win_col = 2,
+			})
+			drawn = true
+		elseif span.pending and span.pending ~= "" then
+			local waiting = span.pending == "sending…"
+			vim.api.nvim_buf_set_extmark(buf, M.INLINE_NAMESPACE, span.first - 1, 0, {
+				virt_text = {
+					{ (waiting and (frame .. " ") or "") .. span.pending, waiting and "KcrewActivity" or "KcrewNotice" },
+				},
+				virt_text_pos = "eol",
+			})
+		end
+	end
+	return drawn
 end
 
 ---@param win integer
@@ -109,11 +152,14 @@ function M.paint()
 	local seen, busy = {}, false
 	require("kcrew.ui.chat").each_window(function(slug, win)
 		local phase = chats.phase(chats.get(slug))
+		local inline = paint_inline(vim.api.nvim_win_get_buf(win), slug, phase, step)
 		if phase then
 			busy = true
-			seen[win] = true
-			local text, group = M.text(phase, step)
-			show(win, text, group)
+			if not inline then
+				seen[win] = true
+				local text, group = M.text(phase, step)
+				show(win, text, group)
+			end
 		end
 	end)
 	for win in pairs(vim.deepcopy(indicators)) do

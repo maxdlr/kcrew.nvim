@@ -30,7 +30,7 @@ local M = {}
 ---@field visible (fun(): boolean)? Tells whether a window shows the chat
 ---@field stream { gen: string, seq: integer, parts: string[], last: number? }? Answer being streamed by the WebSocket
 ---@field activity string? What the bot says it is doing ("Thinking…")
----@field sent { text: string, at: integer }[] Messages sent from here, to tell them from those of other clients
+---@field sent { text: string, at: integer, state: "sending"|"sent"|"queued" }[] Messages sent from here: they are told from those of other clients, and shown as pending until the gateway lists them
 ---@field foreign table<string, boolean> Identities of user messages sent from another client
 ---@field approval KcrewApproval? Tool call waiting for the user
 ---@field question KcrewQuestionCard? Question waiting for the user
@@ -287,12 +287,61 @@ function M.stream_end(chat)
 	chat.tool = nil
 end
 
+---@type table<string, string>
+local PENDING_LABELS = { sending = "sending…", queued = "queued", sent = "" }
+
+---Messages sent from here that the history does not list yet: shown at once, before the gateway confirms them.
 ---@param chat KcrewChat
----@return KcrewMessage[] Messages to show: the history, with the streamed answer in place of the partial row
+---@return KcrewMessage[]
+function M.pending_messages(chat)
+	local now = os.time()
+	local list = {}
+	for position, entry in ipairs(chat.sent) do
+		if now - entry.at < SENT_WINDOW_S then
+			table.insert(list, {
+				id = string.format("local:%d:%d", entry.at, position),
+				role = "user",
+				raw_role = "user",
+				text = entry.text,
+				ts = entry.at,
+				pending = PENDING_LABELS[entry.state],
+			})
+		end
+	end
+	return list
+end
+
+---Whether the answer of the bot is expected and nothing of it is on screen yet: a placeholder shows where it will appear.
+---@param chat KcrewChat
+---@return boolean
+function M.wants_placeholder(chat)
+	local phase = M.phase(chat)
+	if
+		not phase
+		or not (phase.kind == "sending" or phase.kind == "waiting" or phase.kind == "thinking" or phase.kind == "tool")
+	then
+		return false
+	end
+	if chat.stream and #chat.stream.parts > 0 then
+		return false
+	end
+	local last = chat.messages[#chat.messages]
+	if last and last.role == "assistant" then
+		return not (last.streaming or (not chat.running and #M.pending_messages(chat) == 0))
+	end
+	return true
+end
+
+---@param chat KcrewChat
+---@return KcrewMessage[] Messages to show: the history, with the streamed answer in place of the partial row, then the messages not confirmed yet
 function M.display(chat)
+	local pending = M.pending_messages(chat)
 	local stream = chat.stream
 	if not stream or #stream.parts == 0 then
-		return chat.messages
+		if #pending == 0 then
+			return chat.messages
+		end
+		return vim.list_extend(vim.list_slice(chat.messages), pending)
 	end
 	local list = {}
 	for _, message in ipairs(chat.messages) do
@@ -308,7 +357,7 @@ function M.display(chat)
 		ts = os.time(),
 		streaming = true,
 	})
-	return list
+	return vim.list_extend(list, pending)
 end
 
 ---@param chat KcrewChat
@@ -454,6 +503,16 @@ local function index(messages)
 	return ids
 end
 
+---@param a string
+---@param b string
+---@return boolean Whether two texts only differ by their whitespace
+local function same_text(a, b)
+	local function normal(text)
+		return (vim.trim(text):gsub("%s+", " "))
+	end
+	return normal(a) == normal(b)
+end
+
 ---@param chat KcrewChat
 ---@param page KcrewHistoryPage Newest page
 local function merge_newest(chat, page)
@@ -465,7 +524,7 @@ local function merge_newest(chat, page)
 		if message.role == "user" and chat.loaded and not chat.ids[message.id] and not chat.foreign[message.id] then
 			local matched
 			for position, entry in ipairs(chat.sent) do
-				if entry.text == vim.trim(message.text) then
+				if same_text(entry.text, message.text) then
 					matched = position
 					break
 				end
@@ -624,9 +683,9 @@ function M.send(slug, text, cb)
 	end
 	chat.sending = true
 	M.begin_turn(chat)
-	set_receipt(chat, "sending…")
-	local entry = { text = vim.trim(text), at = os.time() }
+	local entry = { text = vim.trim(text), at = os.time(), state = "sending" }
 	table.insert(chat.sent, entry)
+	set_receipt(chat, "sending…")
 	local function fail(message)
 		chat.sent = vim.tbl_filter(function(candidate)
 			return candidate ~= entry
@@ -650,6 +709,7 @@ function M.send(slug, text, cb)
 				chat.sending = false
 				chat.grace = GRACE_READS
 				chat.failures = 0
+				entry.state = receipt.kind == "queued" and "queued" or "sent"
 				set_receipt(chat, RECEIPTS[receipt.kind])
 				ensure_watch(slug)
 				scheduler.kick(slug)

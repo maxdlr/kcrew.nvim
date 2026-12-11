@@ -282,6 +282,103 @@ describe("kcrew.core.chats", function()
 			assert.are.equal("another client", chats.get("mate").messages[1].via)
 		end)
 
+		it("shows the message at once as pending, then as sent, then lets the history replace it", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			local seen
+			chat_api.send = function(_, _, cb)
+				seen = chats.pending_messages(chats.get("mate"))
+				cb({ kind = "started" })
+			end
+			send("mate", "hello there")
+			assert.are.equal(1, #seen)
+			assert.are.equal("sending…", seen[1].pending)
+			assert.are.equal("hello there", seen[1].text)
+			local after = chats.pending_messages(chats.get("mate"))
+			assert.are.equal("", after[1].pending)
+			assert.are.equal(2, #chats.display(chats.get("mate")))
+			table.insert(pages, {
+				messages = { { id = "u1", role = "user", raw_role = "user", text = "hello   there\n" } },
+				skipped = 0,
+				total = 2,
+				has_more = false,
+				next_before = 0,
+				running = true,
+				etag = '"n"',
+			})
+			refresh("mate")
+			assert.are.same({}, chats.pending_messages(chats.get("mate")))
+			assert.is_nil(chats.get("mate").messages[#chats.get("mate").messages].via)
+		end)
+
+		it("labels a queued message as queued", function()
+			table.insert(pages, page({ "a" }))
+			sent.receipt = { kind = "queued", queue_id = "q" }
+			send("mate", "later")
+			assert.are.equal("queued", chats.pending_messages(chats.get("mate"))[1].pending)
+		end)
+
+		it("drops the pending message when the send fails", function()
+			chat_api.send = function(_, _, cb)
+				cb(nil, support.err("E_OFFLINE"))
+			end
+			send("mate", "lost")
+			assert.are.same({}, chats.pending_messages(chats.get("mate")))
+		end)
+
+		it("keeps a place for the answer from the send until the bot writes", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			local chat = chats.get("mate")
+			assert.is_false(chats.wants_placeholder(chat))
+			send("mate", "hello")
+			assert.is_true(chats.wants_placeholder(chat))
+			chats.stream_chunk(chat, "g", 1, "Hel")
+			assert.is_false(chats.wants_placeholder(chat))
+		end)
+
+		it("keeps a place for the answer even when the last message of the history is an earlier answer", function()
+			table.insert(pages, {
+				messages = { { id = "a1", role = "assistant", raw_role = "assistant", text = "earlier" } },
+				skipped = 0,
+				total = 1,
+				has_more = false,
+				next_before = 0,
+				running = false,
+				etag = '"e"',
+			})
+			refresh("mate")
+			local chat = chats.get("mate")
+			assert.is_false(chats.wants_placeholder(chat))
+			send("mate", "next question")
+			assert.is_true(chats.wants_placeholder(chat))
+		end)
+
+		it("drops the place of the answer once the turn is over, even during the grace reads", function()
+			table.insert(pages, {
+				messages = { { id = "a1", role = "assistant", raw_role = "assistant", text = "done" } },
+				skipped = 0,
+				total = 1,
+				has_more = false,
+				next_before = 0,
+				running = false,
+				etag = '"e"',
+			})
+			refresh("mate")
+			local chat = chats.get("mate")
+			chat.grace = 3
+			assert.is_false(chats.wants_placeholder(chat))
+		end)
+
+		it("keeps no place for the answer while a decision or an answer of the user is awaited", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			local chat = chats.get("mate")
+			send("mate", "hello")
+			chat.approval = { tool = "touch x", request_id = "r", input = "" }
+			assert.is_false(chats.wants_placeholder(chat))
+		end)
+
 		it("opens the thread of a bot without a chat before sending", function()
 			table.insert(pages, page({ "a" }))
 			send("fresh", "hello")

@@ -1,0 +1,30 @@
+{
+  "by": "model",
+  "days": 3,
+  "from": "2026-12-09",
+  "to": "2026-12-11",
+  "totals": {
+    "credits": 26.588384,
+    "cost": null,
+    "turns": 60,
+    "tokens": null
+  },
+  "rows": [
+    {
+      "key": "auto",
+      "credits": 26.518107,
+      "cost": null,
+      "turns": 59,
+      "tokens": null
+    },
+    {
+      "key": "claude-haiku-5.5",
+      "credits": 0.070278,
+      "cost": null,
+      "turns": 1,
+      "tokens": null
+    }
+  ],
+  "truncated": false,
+  "complete_from": null
+}

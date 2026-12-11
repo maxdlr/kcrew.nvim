@@ -19,6 +19,9 @@ M.SUBCOMMANDS = {
 	"chats",
 	"resume",
 	"inspect",
+	"usage",
+	"lessons",
+	"crons",
 }
 
 ---@type table<string, boolean> Subcommands that talk to the gateway: they start the app when it is not running
@@ -77,6 +80,29 @@ end
 
 function M.resume()
 	require("kcrew.ui.sessions").resume()
+end
+
+---@param args string? `[days] [day|model|agent|channel|session]`
+function M.usage(args)
+	local days, by = 7, "day"
+	for _, word in ipairs(vim.split(vim.trim(args or ""), "%s+", { trimempty = true })) do
+		if tonumber(word) then
+			days = math.max(1, math.min(30, math.floor(tonumber(word) or 7)))
+		elseif vim.tbl_contains(require("kcrew.api.ops").USAGE_GROUPS, word) then
+			by = word
+		else
+			return notify("Usage", "Usage: :Kcrew usage [days (1-30)] [day|model|agent|channel|session]", vim.log.levels.INFO)
+		end
+	end
+	require("kcrew.ui.ops").open("usage", { days = days, by = by })
+end
+
+function M.lessons()
+	require("kcrew.ui.ops").open("lessons")
+end
+
+function M.crons()
+	require("kcrew.ui.ops").open("crons")
 end
 
 ---@param args string? `<briefing|rules|goals|activity> [bot]`
@@ -225,7 +251,9 @@ function M.complete(arglead, cmdline)
 			return bot.slug
 		end, require("kcrew.core.bots").list())
 	end
-	if cmdline:match("^%s*%S+%s+inspect%s+%S+%s") then
+	if cmdline:match("^%s*%S+%s+usage%s") then
+		candidates = vim.list_extend({ "7", "30" }, require("kcrew.api.ops").USAGE_GROUPS)
+	elseif cmdline:match("^%s*%S+%s+inspect%s+%S+%s") then
 		candidates = slugs()
 	elseif cmdline:match("^%s*%S+%s+inspect%s") then
 		candidates = require("kcrew.api.inspect").KINDS

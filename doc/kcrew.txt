@@ -139,6 +139,13 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
 :Kcrew inspect {facet} [bot]
                           Read one facet of a bot: `briefing`, `rules`,
                           `goals` or `activity` (|kcrew-inspect|).
+:Kcrew usage [days] [day|model|agent|channel|session]
+                          Credits spent, as a read-only table (default: the
+                          last 7 days, by day; up to 30 days). Reads
+                          `kirocrew usage --json`.
+:Kcrew lessons            The lessons Kiro Crew keeps (`kirocrew learn list`),
+                          read-only.
+:Kcrew crons              The scheduled jobs (`kirocrew cron list`), read-only.
 :Kcrew mute {duration|off}
                           Mute notifications: `30s`, `10m`, `2h`, or `off`.
 :Kcrew log                Open the log file.
@@ -160,7 +167,8 @@ context calls for.
 General menu (`:Kcrew`), in this order: the next bot that waits for you, Chat
 (the last chat), Bots, Chats, Reopen the last closed chat (when there is one),
 Write a message, Send this file path / Send the diagnostics (when the buffer
-has a file / diagnostics), Bot list, Mute / Unmute, Status, Log, Health.
+has a file / diagnostics), Bot list, Mute / Unmute, Usage, Lessons, Scheduled
+jobs, Status, Log, Health.
 
 Chat menu (<CR> in a chat), in this order:
 
@@ -197,9 +205,17 @@ Keys in the chat (buffer-local):
   gq gx      answer / dismiss the question
   gc         decline the card under the cursor
 
-In the message box: <C-CR> or <C-s> send, <CR> sends in Normal mode, <C-c> stops
-the turn, <C-f> completes `@file` in Insert mode, `q` closes (the draft is
-kept).
+In the message box: <CR> sends, in Insert and Normal mode. <S-CR> or <C-j>
+starts a new line (<S-CR> needs a terminal that tells it apart from <CR>: kitty,
+WezTerm, Ghostty or iTerm2 with the extended keyboard protocol; <C-j> works
+everywhere). <C-CR> and <C-s> also send, <C-c> stops the turn, <C-f> completes
+`@file` in Insert mode (<CR> accepts a completion when the menu is open), `q`
+closes (the draft is kept).
+
+The box empties as soon as you send; if the gateway refuses, the text comes back
+in the box. The message appears in the chat at once, with a spinner while it is
+sent, and the place of the answer shows a spinner with what the bot is doing
+and the time elapsed. A message queued behind a running turn says `queued`.
 
 ================================================================================
 7. APPROVALS, QUESTIONS AND CARDS                              *kcrew-actions*

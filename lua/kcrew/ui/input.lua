@@ -27,7 +27,9 @@ local function placeholder(buf, slug)
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	if draft(buf) == "" then
 		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, 0, 0, {
-			virt_text = { { "Message to " .. slug .. "  ·  <C-CR> or <C-s> sends  ·  q closes", "Comment" } },
+			virt_text = {
+				{ "Message to " .. slug .. "  ·  <CR> sends  ·  <S-CR> or <C-j> new line  ·  q closes", "Comment" },
+			},
 			virt_text_pos = "overlay",
 		})
 	end
@@ -41,15 +43,25 @@ function M.send(buf, slug)
 		return notify("Chat", "Nothing to send.", vim.log.levels.INFO)
 	end
 	local original = draft(buf)
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+	placeholder(buf, slug)
 	chats.send(slug, text, function(ok, message)
-		if not ok then
-			return notify("Chat", (message or "the message was not sent") .. " Your draft is kept.", vim.log.levels.WARN)
+		if ok then
+			return
 		end
-		if vim.api.nvim_buf_is_valid(buf) and draft(buf) == original then
-			vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+		if vim.api.nvim_buf_is_valid(buf) then
+			local typed = draft(buf)
+			local lines = vim.split(original, "\n", { plain = true })
+			if typed ~= "" then
+				vim.list_extend(lines, { "" })
+				vim.list_extend(lines, vim.split(typed, "\n", { plain = true }))
+			end
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 			placeholder(buf, slug)
 		end
+		notify("Chat", (message or "the message was not sent") .. " Your draft is back in the box.", vim.log.levels.WARN)
 	end)
+	require("kcrew.ui.chat").scroll_to_bottom(slug)
 end
 
 ---@param buf integer
@@ -64,6 +76,16 @@ local function keymaps(buf, slug)
 	map({ "n", "i" }, "<C-CR>", send, "send the message")
 	map({ "n", "i" }, "<C-s>", send, "send the message")
 	map("n", "<CR>", send, "send the message")
+	vim.keymap.set("i", "<CR>", function()
+		if vim.fn.pumvisible() == 1 then
+			return "<C-y>"
+		end
+		vim.schedule(send)
+		return ""
+	end, { buffer = buf, silent = true, expr = true, desc = "Kcrew: send the message (accepts a completion first)" })
+	vim.keymap.set("i", "<S-CR>", function()
+		return "<CR>"
+	end, { buffer = buf, silent = true, expr = true, noremap = true, desc = "Kcrew: new line" })
 	map("n", "<C-c>", function()
 		require("kcrew.ui.chat").stop(slug)
 	end, "stop the turn")

@@ -208,6 +208,22 @@ do
 	end
 end
 
+do
+	local done, usage, err = false, nil, nil
+	require("kcrew.api.ops").usage({ days = 7 }, function(value, e)
+		done, usage, err = true, value, e
+	end)
+	vim.wait(20000, function()
+		return done
+	end, 20)
+	if err or not usage then
+		say("FAIL  usage: " .. (err and err.message or "no answer"))
+		failures = failures + 1
+	else
+		say(string.format("OK    usage: %.2f credits over 7 days (%d turns)", usage.credits, usage.turns))
+	end
+end
+
 local with_chat = bots and vim.tbl_filter(function(bot)
 	return bot.has_dm
 end, bots)[1]

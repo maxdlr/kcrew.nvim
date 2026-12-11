@@ -17,6 +17,8 @@ local UNKNOWN_WIDTH = 80
 ---@field role KcrewRole
 ---@field first integer 1-based line
 ---@field last integer 1-based line
+---@field pending string? The message is local and not confirmed yet (what is happening to it)
+---@field placeholder boolean? Not a message: the place where the answer of the bot will appear
 
 ---@class KcrewRendered
 ---@field lines string[]
@@ -30,6 +32,7 @@ local UNKNOWN_WIDTH = 80
 ---@field approval KcrewApproval? Tool call waiting for a decision
 ---@field question KcrewQuestionCard? Question waiting for an answer
 ---@field cards table<string, KcrewCard>? Full cards by id, when the gateway listed them
+---@field placeholder boolean? Reserve the place of the answer the bot is about to write
 ---@field now integer? Epoch seconds
 
 ---@param ts integer?
@@ -284,7 +287,22 @@ function M.build(messages, opts)
 		if message.role == "unknown" then
 			unknown = unknown + 1
 		end
-		table.insert(index, { id = message.id, role = message.role, first = first, last = #builder.lines })
+		table.insert(
+			index,
+			{ id = message.id, role = message.role, first = first, last = #builder.lines, pending = message.pending }
+		)
+	end
+	if opts.placeholder then
+		if #builder.lines > 0 then
+			push(builder, "")
+		end
+		local first = #builder.lines + 1
+		push(builder, "▎ " .. opts.bot_name, "KcrewBot")
+		push(builder, "  …", "KcrewNotice")
+		table.insert(
+			index,
+			{ id = "pending-reply", role = "assistant", first = first, last = #builder.lines, placeholder = true }
+		)
 	end
 	if opts.approval then
 		if #builder.lines > 0 then

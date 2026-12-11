@@ -60,7 +60,7 @@ describe("kcrew.ui.input", function()
 				seen[(mode .. map.lhs):lower()] = true
 			end
 		end
-		for _, key in ipairs({ "n<CR>", "n<C-CR>", "n<C-s>", "i<C-CR>", "i<C-s>", "n<C-c>", "nq" }) do
+		for _, key in ipairs({ "n<CR>", "i<CR>", "i<S-CR>", "n<C-CR>", "n<C-s>", "i<C-CR>", "i<C-s>", "n<C-c>", "nq" }) do
 			assert.is_true(seen[key:lower()], key)
 		end
 		assert.is_nil(seen["i<c-c>"])
@@ -73,12 +73,12 @@ describe("kcrew.ui.input", function()
 		assert.are.same({ "" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
 	end)
 
-	it("keeps the draft and says so when the send fails", function()
+	it("puts the draft back and says so when the send fails", function()
 		outcome = { false, "the gateway is offline." }
 		local buf = compose("important")
 		input.send(buf, "mate")
 		assert.are.same({ "important" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
-		assert.is_truthy(notified[1].message:find("draft is kept", 1, true))
+		assert.is_truthy(notified[1].message:find("back in the box", 1, true))
 		assert.is_truthy(notified[1].message:find("offline", 1, true))
 	end)
 
@@ -92,16 +92,69 @@ describe("kcrew.ui.input", function()
 		assert.are.same({ "" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
 	end)
 
-	it("does not erase what was typed while the message was being sent", function()
+	it("sends with <CR> in insert mode, and <S-CR> makes a new line instead", function()
+		local buf = compose("first line")
+		vim.api.nvim_feedkeys("A" .. vim.keycode("<S-CR>") .. "second line", "x", false)
+		assert.are.same({ "first line", "second line" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+		assert.are.same({}, sent)
+		vim.api.nvim_feedkeys("A" .. vim.keycode("<CR>"), "x", false)
+		support.wait(function()
+			return #sent == 1
+		end)
+		assert.are.same({ { slug = "mate", text = "first line\nsecond line" } }, sent)
+		assert.are.same({ "" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+	end)
+
+	it("takes <CR> to accept a completion when the menu is open, and does not send", function()
+		local buf = compose("@")
+		vim.api.nvim_feedkeys(
+			"A"
+				.. vim.keycode("<C-r>")
+				.. "=complete(1, ['@lua/a.lua']) ? '' : ''"
+				.. vim.keycode("<CR>")
+				.. vim.keycode("<CR>"),
+			"x",
+			false
+		)
+		assert.are.same({}, sent)
+		assert.are.same({ "@lua/a.lua" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+	end)
+
+	it("empties the box at once, before the gateway has answered", function()
 		local release
 		chats.send = function(_, _, cb)
 			release = cb
 		end
 		local buf = compose("first")
 		input.send(buf, "mate")
-		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "first and more" })
+		assert.are.same({ "" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
 		release(true)
-		assert.are.same({ "first and more" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+		assert.are.same({ "" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+		assert.are.equal(0, #notified)
+	end)
+
+	it("keeps what was typed meanwhile, with the unsent message above it when the send fails", function()
+		local release
+		chats.send = function(_, _, cb)
+			release = cb
+		end
+		local buf = compose("first")
+		input.send(buf, "mate")
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "second" })
+		release(false, "offline")
+		assert.are.same({ "first", "", "second" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+	end)
+
+	it("keeps what was typed meanwhile when the send succeeds", function()
+		local release
+		chats.send = function(_, _, cb)
+			release = cb
+		end
+		local buf = compose("first")
+		input.send(buf, "mate")
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "second" })
+		release(true)
+		assert.are.same({ "second" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
 	end)
 
 	it("sends nothing for an empty or blank draft", function()

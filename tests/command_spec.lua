@@ -141,6 +141,9 @@ describe(":Kcrew", function()
 			"chats",
 			"resume",
 			"inspect",
+			"usage",
+			"lessons",
+			"crons",
 		}, completion)
 	end)
 
