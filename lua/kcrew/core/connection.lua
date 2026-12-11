@@ -137,6 +137,21 @@ function M.connect(cb, opts)
 	end)
 end
 
+---Runs `cb(true)` once the gateway is usable, or `cb(false, reason)`; connects when it is not yet.
+---@param cb fun(ok: boolean, reason: string?)
+function M.ensure(cb)
+	local current = M.state()
+	if current == "online" or current == "online_readonly" then
+		return cb(true, nil)
+	end
+	M.connect(function(snapshot)
+		if snapshot.state == "online" or snapshot.state == "online_readonly" then
+			return cb(true, nil)
+		end
+		cb(false, M.describe())
+	end, { silent = true })
+end
+
 ---@return string text
 ---@return integer level
 function M.describe()

@@ -1,0 +1,44 @@
+{
+  "hits": [
+    {
+      "index": 1,
+      "role": "assistant",
+      "ts": "2026-12-11T19:16:20.063732+00:00",
+      "mid": "m-604f6e77d3584a6f",
+      "snippet": "ok"
+    },
+    {
+      "index": 0,
+      "role": "user",
+      "ts": "2026-12-11T19:16:16.943464+00:00",
+      "mid": "m-2359682b33224085",
+      "meta": {
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        }
+      },
+      "snippet": "Reply with the single word: ok"
+    }
+  ],
+  "next_before": null,
+  "total": 2,
+  "counts": {
+    "": 2,
+    "files": 0,
+    "images": 0,
+    "links": 0,
+    "videos": 0,
+    "pdfs": 0,
+    "html": 0,
+    "widgets": 0,
+    "pinned": 0
+  },
+  "row_layout": "6869ca1ed8c1ecb4",
+  "indexing": true
+}

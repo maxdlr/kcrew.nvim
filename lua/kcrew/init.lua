@@ -16,6 +16,9 @@ M.SUBCOMMANDS = {
 	"send",
 	"mute",
 	"menu",
+	"chats",
+	"resume",
+	"inspect",
 }
 
 ---@type table<string, boolean> Subcommands that talk to the gateway: they start the app when it is not running
@@ -29,6 +32,9 @@ local NEEDS_GATEWAY = {
 	attention = true,
 	sidebar = true,
 	menu = true,
+	chats = true,
+	resume = true,
+	inspect = true,
 }
 
 ---@param opts table?
@@ -63,6 +69,30 @@ end
 
 function M.menu()
 	require("kcrew.ui.menus").open_launcher()
+end
+
+function M.chats()
+	require("kcrew.ui.chats").open()
+end
+
+function M.resume()
+	require("kcrew.ui.sessions").resume()
+end
+
+---@param args string? `<briefing|rules|goals|activity> [bot]`
+function M.inspect(args)
+	local words = vim.split(vim.trim(args or ""), "%s+", { trimempty = true })
+	local inspect = require("kcrew.ui.inspect")
+	local kinds = require("kcrew.api.inspect").KINDS
+	local kind, slug = words[1], words[2]
+	if not kind or not vim.tbl_contains(kinds, kind) then
+		return notify("Inspect", "Usage: :Kcrew inspect <" .. table.concat(kinds, "|") .. "> [bot]", vim.log.levels.INFO)
+	end
+	slug = slug or require("kcrew.ui.chat").last_slug or require("kcrew.config").get().default_bot
+	if not slug then
+		return notify("Inspect", "No bot yet: open one with :Kcrew bots.", vim.log.levels.INFO)
+	end
+	inspect.open(slug, kind)
 end
 
 ---@param slug string? Bot to open; defaults to the last one used, then `default_bot`, then the picker
@@ -195,7 +225,11 @@ function M.complete(arglead, cmdline)
 			return bot.slug
 		end, require("kcrew.core.bots").list())
 	end
-	if cmdline:match("^%s*%S+%s+send%s") then
+	if cmdline:match("^%s*%S+%s+inspect%s+%S+%s") then
+		candidates = slugs()
+	elseif cmdline:match("^%s*%S+%s+inspect%s") then
+		candidates = require("kcrew.api.inspect").KINDS
+	elseif cmdline:match("^%s*%S+%s+send%s") then
 		candidates = vim.list_extend(vim.deepcopy(require("kcrew.ui.send").KINDS), slugs())
 	elseif
 		cmdline:match("^%s*%S+%s+chat%s")

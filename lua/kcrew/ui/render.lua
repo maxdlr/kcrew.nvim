@@ -163,6 +163,8 @@ local function push_message(message, opts, now, builder)
 		push(builder, "ℹ " .. format.truncate((message.text:gsub("^%s*ℹ%s*", "")), 400), "KcrewNotice")
 	elseif role == "permission" then
 		push(builder, "⚿ " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
+	elseif role == "error" then
+		push(builder, "✗ " .. format.truncate((message.text:gsub("^Error:%s*", "")), 400), "KcrewError")
 	elseif role == "card" then
 		push(builder, "▤ card · " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
 	elseif role == "system" then

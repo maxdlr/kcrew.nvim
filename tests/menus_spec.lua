@@ -131,6 +131,42 @@ describe("kcrew.ui.menus", function()
 			assert.are.same({ "Open in the app", "Start from a clean context" }, vim.list_slice(list, #list - 1, #list))
 		end)
 
+		it("offers Fork from this message, and Search, in every chat", function()
+			local list = labels(menus.chat_items(chat_ctx({ message = "user", fork = "message" }), act))
+			assert.is_true(vim.tbl_contains(list, "Fork from this message"))
+			assert.is_true(vim.tbl_contains(list, "Search the history"))
+			local whole = labels(menus.chat_items(chat_ctx({ fork = "all" }), act))
+			assert.is_true(vim.tbl_contains(whole, "Fork the conversation"))
+			local none = labels(menus.chat_items(chat_ctx(), act))
+			assert.is_false(vim.tbl_contains(none, "Fork the conversation"))
+			assert.is_false(vim.tbl_contains(none, "Fork from this message"))
+		end)
+
+		it(
+			"gives a conversation Rename, Change the model and Close, and a bot's chat the app and the clean context",
+			function()
+				local conversation = labels(menus.chat_items(chat_ctx({ conversation = true }), act))
+				for _, label in ipairs({ "Rename", "Change the model", "Close the conversation" }) do
+					assert.is_true(vim.tbl_contains(conversation, label), label)
+				end
+				for _, label in ipairs({ "Open in the app", "Start from a clean context" }) do
+					assert.is_false(vim.tbl_contains(conversation, label), label)
+				end
+				local bot = labels(menus.chat_items(chat_ctx(), act))
+				for _, label in ipairs({ "Rename", "Change the model", "Close the conversation" }) do
+					assert.is_false(vim.tbl_contains(bot, label), label)
+				end
+				assert.is_true(vim.tbl_contains(bot, "Open in the app"))
+			end
+		)
+
+		it("offers Inspect this bot in a bot's chat only", function()
+			assert.is_true(vim.tbl_contains(labels(menus.chat_items(chat_ctx(), act)), "Inspect this bot"))
+			assert.is_false(
+				vim.tbl_contains(labels(menus.chat_items(chat_ctx({ conversation = true }), act)), "Inspect this bot")
+			)
+		end)
+
 		it("runs the action given for each item", function()
 			local called = {}
 			local recorder = setmetatable({}, {
@@ -166,7 +202,14 @@ describe("kcrew.ui.menus", function()
 
 		it("starts with the chat of the last bot, then the picker", function()
 			local list = labels(menus.launcher_items(ctx()))
-			assert.are.same({ "Chat", "Bots", "Write a message" }, vim.list_slice(list, 1, 3))
+			assert.are.same({ "Chat", "Bots", "Chats", "Write a message" }, vim.list_slice(list, 1, 4))
+		end)
+
+		it("offers to reopen the last closed chat only when there is one", function()
+			assert.is_false(vim.tbl_contains(labels(menus.launcher_items(ctx())), "Reopen the last closed chat"))
+			assert.is_true(
+				vim.tbl_contains(labels(menus.launcher_items(ctx({ closed = true }))), "Reopen the last closed chat")
+			)
 		end)
 
 		it("starts with the bot that waits for the user", function()

@@ -1,0 +1,10 @@
+{
+  "slug": "mate",
+  "member": "mate",
+  "supported": true,
+  "text": "# Notes\n\n- The example project lives in ~/code/example.\n- Prefer small commits.\n",
+  "updated_ts": 1796990400.0,
+  "redacted": false,
+  "truncated": false,
+  "upkeep": null
+}

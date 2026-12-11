@@ -12,7 +12,8 @@ local scheduler = require("kcrew.core.scheduler")
 local M = {}
 
 ---@class KcrewChat
----@field slug string
+---@field slug string Identity of the chat: the slug of a bot, or the slot key of a conversation
+---@field conversation boolean? A conversation of its own, not a bot's DM
 ---@field slot_key string?
 ---@field messages KcrewMessage[] Oldest first
 ---@field ids table<string, boolean>
@@ -75,6 +76,15 @@ function M.get(slug)
 		}
 	end
 	return chats[slug]
+end
+
+---@param key string Slot key of a conversation that is not a bot's DM
+---@return KcrewChat
+function M.open_conversation(key)
+	local chat = M.get(key)
+	chat.conversation = true
+	chat.slot_key = key
+	return chat
 end
 
 ---@param chat KcrewChat
@@ -695,6 +705,9 @@ end
 ---@param cb fun(ok: boolean, message: string?)
 function M.fresh_start(slug, cb)
 	local chat = M.get(slug)
+	if chat.conversation then
+		return cb(false, "Only a bot's chat can be cleared: fork or close this conversation instead.")
+	end
 	chat_api.fresh_start(slug, function(ok, err)
 		if not ok then
 			return cb(false, err and err.message or "the conversation was not cleared")
@@ -710,6 +723,9 @@ end
 ---@param slug string
 ---@param cb fun(ok: boolean?, message: string?)
 function M.open_in_app(slug, cb)
+	if M.get(slug).conversation then
+		return cb(false, "The app link of a conversation is not supported yet.")
+	end
 	local name = slug
 	for _, bot in ipairs(bots.list()) do
 		if bot.slug == slug then

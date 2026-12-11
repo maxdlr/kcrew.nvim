@@ -71,6 +71,11 @@ describe("kcrew.api.chat", function()
 			assert.are.equal("x", message.text)
 		end)
 
+		it("knows the error role", function()
+			local message = chat.decode_message({ role = "error", content = "Error: boom" })
+			assert.are.equal("error", message.role)
+		end)
+
 		it("reads the partial answer of a running turn as an assistant message", function()
 			local message = chat.decode_message({ role = "streaming", content = "Hel", ts = "2026-12-11T12:00:00Z" })
 			assert.are.equal("assistant", message.role)

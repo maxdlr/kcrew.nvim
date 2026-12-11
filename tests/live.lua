@@ -137,6 +137,55 @@ else
 	end
 end
 
+do
+	local sessions_done, list, sessions_err = false, nil, nil
+	require("kcrew.api.sessions").list(function(value, err)
+		sessions_done, list, sessions_err = true, value, err
+	end)
+	vim.wait(10000, function()
+		return sessions_done
+	end, 20)
+	if sessions_err or not list then
+		say("FAIL  chats: " .. (sessions_err and sessions_err.message or "no answer"))
+		failures = failures + 1
+	else
+		local dms = 0
+		for _, row in ipairs(get("/api/chat/slots") or {}) do
+			if row.mode == "member" then
+				dms = dms + 1
+			end
+		end
+		say(string.format("OK    chats: %d conversation(s), %d bot DM(s) left out", #list, dms))
+	end
+end
+
+if bots and #bots > 0 then
+	local inspect_api = require("kcrew.api.inspect")
+	local read, failed = 0, {}
+	for _, bot in ipairs(bots) do
+		for _, kind in ipairs(inspect_api.KINDS) do
+			local done, data, err = false, nil, nil
+			inspect_api.read(kind, bot, function(d, e)
+				done, data, err = true, d, e
+			end)
+			vim.wait(10000, function()
+				return done
+			end, 20)
+			if err or data == nil then
+				table.insert(failed, bot.slug .. "/" .. kind .. ": " .. (err and err.message or "no answer"))
+			else
+				read = read + 1
+			end
+		end
+	end
+	if #failed > 0 then
+		say("FAIL  inspect: " .. table.concat(failed, "; "))
+		failures = failures + 1
+	else
+		say(string.format("OK    inspect: %d facet(s) read (briefing, rules, goals, activity)", read))
+	end
+end
+
 local with_chat = bots and vim.tbl_filter(function(bot)
 	return bot.has_dm
 end, bots)[1]

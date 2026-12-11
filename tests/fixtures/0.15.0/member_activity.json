@@ -1,0 +1,12 @@
+{
+  "slug": "mate",
+  "member": "mate",
+  "capped": false,
+  "entries": [
+    {
+      "ts": 1796991944.0,
+      "via": "chat",
+      "project": "/Users/jdoe/.kiro/crew/workspace-member-mate"
+    }
+  ]
+}

@@ -138,6 +138,9 @@ describe(":Kcrew", function()
 			"send",
 			"mute",
 			"menu",
+			"chats",
+			"resume",
+			"inspect",
 		}, completion)
 	end)
 

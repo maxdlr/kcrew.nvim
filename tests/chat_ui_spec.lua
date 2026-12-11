@@ -88,6 +88,88 @@ describe("kcrew.ui.chat", function()
 		assert.is_false(vim.bo[buf].modified)
 	end)
 
+	describe("a conversation that is not a bot's DM", function()
+		---@return integer
+		local function open_conversation()
+			ui.open_conversation("chat-1-2")
+			local buf = vim.api.nvim_get_current_buf()
+			support.wait(function()
+				return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] ~= "Loading…"
+			end)
+			return buf
+		end
+
+		it("parses both URI forms", function()
+			local id, conversation = ui.parse("kcrew://bot/mate")
+			assert.are.same({ "mate", false }, { id, conversation })
+			id, conversation = ui.parse("kcrew://chat/chat-1-2")
+			assert.are.same({ "chat-1-2", true }, { id, conversation })
+			assert.is_nil((ui.parse("kcrew://bots")))
+		end)
+
+		it("opens in kcrew://chat/<key> and reads the history of that slot, without a thread call", function()
+			local asked
+			chat_api.history = function(slot_key, _, cb)
+				asked = slot_key
+				cb(page({ "hello", "again" }), nil, false)
+			end
+			chat_api.open_thread = function()
+				error("a conversation has no thread to open")
+			end
+			local buf = open_conversation()
+			assert.is_truthy(vim.api.nvim_buf_get_name(buf):match("kcrew://chat/chat%-1%-2$"))
+			assert.are.equal("chat-1-2", asked)
+			assert.are.equal("chat-1-2", ui.current_slug())
+		end)
+
+		it("comes back from a session restore as a conversation", function()
+			chat_api.history = function(_, _, cb)
+				cb(page({ "hello" }), nil, false)
+			end
+			vim.cmd("edit kcrew://chat/chat-1-2")
+			assert.is_true(require("kcrew.core.chats").get("chat-1-2").conversation)
+			assert.are.equal("chat-1-2", require("kcrew.core.chats").get("chat-1-2").slot_key)
+		end)
+
+		it("shows Rename, Change the model and Close in the menu, and not the bot actions", function()
+			replies = { page({ "hello", "again" }) }
+			open_conversation()
+			local shown
+			package.loaded["honcho"] = {
+				menu = function(_, items)
+					shown = vim.tbl_map(function(item)
+						return item.label
+					end, items)
+				end,
+			}
+			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+			package.loaded["honcho"] = nil
+			assert.is_true(vim.tbl_contains(shown, "Rename"))
+			assert.is_true(vim.tbl_contains(shown, "Close the conversation"))
+			assert.is_false(vim.tbl_contains(shown, "Start from a clean context"))
+		end)
+
+		it("closes its window when the conversation is closed", function()
+			replies = { page({ "hello" }) }
+			local buf = open_conversation()
+			require("kcrew.core.bus").emit("session:closed", "chat-1-2")
+			support.wait(function()
+				return not vim.api.nvim_buf_is_valid(buf)
+			end)
+		end)
+
+		it("refuses to clear the context of a conversation", function()
+			local chats = require("kcrew.core.chats")
+			chats.open_conversation("chat-1-2")
+			local ok, message
+			chats.fresh_start("chat-1-2", function(o, m)
+				ok, message = o, m
+			end)
+			assert.is_false(ok)
+			assert.is_truthy(message:find("Only a bot", 1, true))
+		end)
+	end)
+
 	describe("<CR> menu", function()
 		---@return string[] labels
 		local function menu_labels()

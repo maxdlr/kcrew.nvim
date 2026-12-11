@@ -6,6 +6,7 @@ local frames = require("kcrew.api.frames")
 local log = require("kcrew.log")
 local members = require("kcrew.api.members")
 local questions = require("kcrew.api.questions")
+local sessions = require("kcrew.core.sessions")
 local socket = require("kcrew.api.socket")
 
 local M = {}
@@ -109,6 +110,7 @@ HANDLERS.slots = function(data)
 		end
 	end
 	bots.apply_slots(slots)
+	sessions.apply_slots(slots)
 	for _, chat in ipairs(chats.loaded()) do
 		if chat.question and not chat.approval then
 			bots.mark(chat.slug, "question")

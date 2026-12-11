@@ -11,6 +11,7 @@ local M = {}
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat")
 M.HEADER_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_header")
 M.SCHEME = "kcrew://bot/"
+M.CONVERSATION_SCHEME = "kcrew://chat/"
 
 ---@type string?
 M.last_slug = nil
@@ -37,14 +38,24 @@ local buffers = {}
 ---@param slug string
 ---@return string
 function M.uri(slug)
-	return M.SCHEME .. slug
+	return (chats.get(slug).conversation and M.CONVERSATION_SCHEME or M.SCHEME) .. slug
+end
+
+---@param name string
+---@return string? id Slug of a bot, or slot key of a conversation
+---@return boolean conversation
+function M.parse(name)
+	local slug = name:match("^kcrew://bot/([^/]+)$")
+	if slug then
+		return slug, false
+	end
+	return name:match("^kcrew://chat/([^/]+)$"), true
 end
 
 ---@param name string
 ---@return string?
 function M.slug_of(name)
-	local slug = name:match("^kcrew://bot/([^/]+)$")
-	return slug
+	return (M.parse(name))
 end
 
 ---@param buf integer
@@ -56,6 +67,9 @@ end
 ---@param slug string
 ---@return string
 local function bot_name(slug)
+	if chats.get(slug).conversation then
+		return require("kcrew.core.sessions").title(slug) or slug
+	end
 	for _, bot in ipairs(bots.list()) do
 		if bot.slug == slug then
 			return bot.display
@@ -551,6 +565,19 @@ local function has_references(lines, span)
 	return false
 end
 
+---@param message KcrewMessage?
+---@param chat KcrewChat
+---@return "message"|"all"|nil
+local function fork_scope(message, chat)
+	if not chat.slot_key or #chat.messages == 0 then
+		return nil
+	end
+	if message and (message.role == "user" or message.role == "assistant") and not message.id:find("|", 1, true) then
+		return "message"
+	end
+	return "all"
+end
+
 ---@param buf integer
 local function menu(buf)
 	local view = view_of(buf)
@@ -581,8 +608,12 @@ local function menu(buf)
 		block = block ~= nil,
 		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
 		refs = has_references(lines, span),
+		conversation = chat.conversation == true,
+		fork = fork_scope(message, chat),
 		nav = menus.nav_context(slug, true),
 	}
+	local ui = require("kcrew.ui.sessions")
+	local key = chat.slot_key or slug
 	local actions = {
 		approve = function()
 			approve(slug)
@@ -625,6 +656,24 @@ local function menu(buf)
 		end,
 		fresh_start = function()
 			fresh_start(slug)
+		end,
+		inspect = function()
+			require("honcho").menu("Inspect · " .. bot_name(slug), require("kcrew.ui.inspect").menu_items(slug))
+		end,
+		fork = function()
+			ui.fork(key, ctx.fork == "message" and message and message.id or nil)
+		end,
+		search = function()
+			ui.search(slug)
+		end,
+		rename = function()
+			ui.rename(key)
+		end,
+		model = function()
+			ui.choose_model(key)
+		end,
+		close = function()
+			ui.close(key)
 		end,
 	}
 	require("honcho").menu(bot_name(slug), menus.chat_items(ctx, actions))
@@ -753,6 +802,24 @@ local function keymaps(buf)
 	end, "close")
 end
 
+---@param slug string
+local function close_windows(slug)
+	local buf = buffers[slug]
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		if #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)) > 1 then
+			pcall(vim.api.nvim_win_close, win, true)
+		else
+			vim.api.nvim_win_call(win, function()
+				vim.cmd.enew()
+			end)
+		end
+	end
+	pcall(vim.api.nvim_buf_delete, buf, { force = true })
+end
+
 ---@param buf integer
 ---@param slug string
 function M.attach(buf, slug)
@@ -788,6 +855,19 @@ function M.attach(buf, slug)
 			local view = view_of(buf)
 			if updated == slug and view and view.rendered and vim.api.nvim_buf_is_valid(buf) then
 				paint_header(buf, view)
+			end
+		end),
+		bus.on("session:title", function(key)
+			local view = view_of(buf)
+			if key == slug and view and view.rendered and vim.api.nvim_buf_is_valid(buf) then
+				paint_header(buf, view)
+			end
+		end),
+		bus.on("session:closed", function(key)
+			if key == slug then
+				vim.schedule(function()
+					close_windows(slug)
+				end)
 			end
 		end),
 		bus.on("chat:error", function(failed, message)
@@ -877,11 +957,14 @@ end
 ---@param buf integer
 ---@param name string Buffer name opened by `:edit` or a session restore
 function M.attach_uri(buf, name)
-	local slug = M.slug_of(name)
+	local slug, conversation = M.parse(name)
 	if not slug then
 		return
 	end
 	highlights.setup()
+	if conversation then
+		chats.open_conversation(slug)
+	end
 	M.attach(buf, slug)
 	M.reload(buf)
 end
@@ -969,6 +1052,56 @@ function M.open(slug, opts)
 	apply_window(vim.api.nvim_get_current_win())
 	M.last_slug = slug
 	M.reload(buf)
+end
+
+---@param key string Slot key of a conversation
+---@param opts { split: boolean? }?
+function M.open_conversation(key, opts)
+	chats.open_conversation(key)
+	M.open(key, opts)
+end
+
+---Scrolls to a message, loading older pages while it is not there yet.
+---@param slug string
+---@param message_id string
+---@param cb fun(found: boolean)?
+function M.reveal(slug, message_id, cb)
+	local attempts = 0
+	local function finish(found)
+		if cb then
+			cb(found)
+		end
+	end
+	local function step()
+		local buf = buffers[slug]
+		local view = buf and view_of(buf)
+		if not buf or not view or not view.rendered then
+			return finish(false)
+		end
+		for _, span in ipairs(view.rendered.index) do
+			if span.id == message_id then
+				local win = vim.fn.bufwinid(buf)
+				if win ~= -1 then
+					pcall(vim.api.nvim_win_set_cursor, win, { span.first, 0 })
+					vim.api.nvim_win_call(win, function()
+						vim.cmd("normal! zz")
+					end)
+				end
+				return finish(true)
+			end
+		end
+		attempts = attempts + 1
+		if attempts > 20 or not chats.get(slug).has_more then
+			return finish(false)
+		end
+		chats.load_older(slug, function(_, message)
+			if message then
+				return finish(false)
+			end
+			vim.schedule(step)
+		end)
+	end
+	step()
 end
 
 function M.reset()

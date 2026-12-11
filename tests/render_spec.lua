@@ -128,6 +128,12 @@ describe("kcrew.ui.render", function()
 			assert.are.equal(0, out.unknown)
 		end)
 
+		it("renders an error row as an error line, without the repeated prefix", function()
+			local out = build({ message({ role = "error", raw_role = "error", text = "Error: agent not found" }) })
+			assert.are.equal("✗ agent not found", out.lines[1])
+			assert.are.equal(0, out.unknown)
+		end)
+
 		it("renders a stop event", function()
 			local out =
 				build({ message({ role = "system", raw_role = "system", stop = { state = "stopped", outcome = "soft" } }) })

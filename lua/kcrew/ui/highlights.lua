@@ -14,6 +14,7 @@ M.LINKS = {
 	KcrewTool = "Comment",
 	KcrewToolDetail = "Comment",
 	KcrewNotice = "Comment",
+	KcrewError = "DiagnosticError",
 	KcrewApproval = "DiagnosticWarn",
 	KcrewActivity = "DiagnosticInfo",
 	KcrewActivityWriting = "DiagnosticOk",

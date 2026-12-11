@@ -26,6 +26,13 @@ function M.items(bot)
 			end,
 		},
 		{
+			label = "Inspect the bot",
+			desc = "briefing, rules, goals, activity",
+			action = function()
+				require("honcho").menu("Inspect · " .. bot.display, require("kcrew.ui.inspect").menu_items(bot.slug))
+			end,
+		},
+		{
 			label = "Copy the slug",
 			desc = bot.slug,
 			action = function()
@@ -106,6 +113,8 @@ end
 ---@field block boolean The cursor is in a code block
 ---@field ref boolean The cursor is on a readable file reference
 ---@field refs boolean The message under the cursor mentions file references
+---@field conversation boolean The chat is a conversation of its own, not a bot's DM
+---@field fork "message"|"all"|nil What a fork would copy: up to the message under the cursor, the whole chat, or nothing to fork
 ---@field nav KcrewNavContext
 
 ---@class KcrewChatActions
@@ -123,6 +132,12 @@ end
 ---@field write fun()
 ---@field open_in_app fun()
 ---@field fresh_start fun()
+---@field fork fun()
+---@field inspect fun()
+---@field search fun()
+---@field rename fun()
+---@field model fun()
+---@field close fun()
 
 ---Items of the chat menu, most useful first: what waits for the user, then what is under the cursor, then the rest.
 ---@param ctx KcrewChatMenuContext
@@ -161,15 +176,31 @@ function M.chat_items(ctx, act)
 		add("List the file references (quickfix)", nil, act.list_refs)
 	end
 	add("Write a message", nil, act.write)
+	if ctx.fork then
+		add(
+			ctx.fork == "message" and "Fork from this message" or "Fork the conversation",
+			"a copy to explore from",
+			act.fork
+		)
+	end
+	add("Search the history", nil, act.search)
 	vim.list_extend(items, M.navigation(ctx.nav))
-	add("Open in the app", "opens the bot in the app", act.open_in_app)
-	add("Start from a clean context", "asks for confirmation", act.fresh_start)
+	if ctx.conversation then
+		add("Rename", nil, act.rename)
+		add("Change the model", nil, act.model)
+		add("Close the conversation", "asks for confirmation", act.close)
+	else
+		add("Inspect this bot", "briefing, rules, goals, activity", act.inspect)
+		add("Open in the app", "opens the bot in the app", act.open_in_app)
+		add("Start from a clean context", "asks for confirmation", act.fresh_start)
+	end
 	return items
 end
 
 ---@class KcrewLauncherContext
 ---@field nav KcrewNavContext
 ---@field bot KcrewBot? Bot of the last chat
+---@field closed boolean A conversation closed from this Neovim can be reopened
 ---@field file boolean The current buffer is a file that can be sent
 ---@field diagnostics boolean The current buffer has diagnostics
 
@@ -189,6 +220,10 @@ function M.launcher_items(ctx)
 		add("Chat", ctx.bot.display, run("chat"))
 	end
 	add("Bots", "picker", run("bots"))
+	add("Chats", "conversations", run("chats"))
+	if ctx.closed then
+		add("Reopen the last closed chat", nil, run("resume"))
+	end
 	if ctx.bot then
 		add("Write a message", ctx.bot.display, run("input"))
 	end
@@ -218,13 +253,14 @@ function M.launcher_context()
 		end
 	end
 	if not bot and last then
-		bot = { slug = last, display = last }
+		bot = { slug = last, display = require("kcrew.core.sessions").title(last) or last }
 	end
 	local buf = vim.api.nvim_get_current_buf()
 	local named = vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
 	return {
 		nav = M.nav_context(chat.current_slug(), false),
 		bot = bot,
+		closed = require("kcrew.core.sessions").last_closed() ~= nil,
 		file = named,
 		diagnostics = named and #vim.diagnostic.get(buf) > 0,
 	}

@@ -1,0 +1,32 @@
+{
+  "slug": "mate",
+  "member": "mate",
+  "goals": [],
+  "key_results": [],
+  "schedules": {
+    "time": "09:00",
+    "timezone": "",
+    "daily": false,
+    "weekly": false,
+    "weekday": 1,
+    "monthly": false,
+    "month_day": 1,
+    "heartbeat": false,
+    "interval": 60,
+    "active_from": 0,
+    "active_to": 24
+  },
+  "reports": [],
+  "removed_key_result": null,
+  "removed_goal": null,
+  "limits": {
+    "goal_text_max_chars": 2000,
+    "key_result_text_max_chars": 200,
+    "key_result_value_max_chars": 40,
+    "key_result_reading_max_chars": 120
+  },
+  "spend": {
+    "status": "not_reported",
+    "partial": false
+  }
+}

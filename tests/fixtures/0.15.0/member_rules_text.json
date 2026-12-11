@@ -1,0 +1,5 @@
+{
+  "slug": "mate",
+  "rules": "Always answer in short sentences.\nNever touch files outside the example project.\n",
+  "max_chars": 8000
+}

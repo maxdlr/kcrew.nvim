@@ -1,0 +1,64 @@
+{
+  "agents": [
+    {
+      "name": "NvimBuilder",
+      "scope": "global",
+      "kiro_agent": "NvimBuilder",
+      "owns_mate_file": true,
+      "workspace": "nvim",
+      "memory_store": "member-nvimbuilder-00000000000000000000000000000065",
+      "model": "",
+      "own_model": "",
+      "reasoning_effort": "",
+      "display_name": "",
+      "description": "Keep my nvim config rocking",
+      "triggers": "",
+      "source": "kirocrew",
+      "session_color": "#8b5cf6",
+      "avatar": {
+        "kind": "icon",
+        "pose": "pose-5",
+        "bg": "#eeae4f"
+      }
+    },
+    {
+      "name": "mate",
+      "scope": "global",
+      "kiro_agent": "mate",
+      "owns_mate_file": true,
+      "workspace": "member-mate",
+      "memory_store": "member-mate-00000000000000000000000000000066",
+      "model": "",
+      "own_model": "",
+      "reasoning_effort": "",
+      "display_name": "nvim-test bot",
+      "description": "",
+      "triggers": "",
+      "source": "builtin",
+      "session_color": "",
+      "avatar": {
+        "kind": "icon",
+        "pose": "pose-7",
+        "bg": "#979d25"
+      }
+    },
+    {
+      "name": "default",
+      "scope": "global",
+      "kiro_agent": "kirocrew",
+      "owns_mate_file": false,
+      "workspace": "default",
+      "memory_store": "default",
+      "model": "",
+      "own_model": "",
+      "reasoning_effort": "",
+      "display_name": "",
+      "description": "",
+      "triggers": "",
+      "source": "kirocrew",
+      "session_color": "",
+      "avatar": {}
+    }
+  ],
+  "default_agent": "default"
+}

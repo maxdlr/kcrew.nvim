@@ -20,6 +20,10 @@ vim.api.nvim_create_autocmd("BufReadCmd", {
 	pattern = "kcrew://*",
 	callback = function(args)
 		vim.bo[args.buf].buftype = "nofile"
+		local slug, kind = require("kcrew.ui.inspect").parse(args.file)
+		if slug and kind then
+			return require("kcrew.ui.inspect").attach(args.buf, slug, kind)
+		end
 		require("kcrew.ui.chat").attach_uri(args.buf, args.file)
 	end,
 })

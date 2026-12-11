@@ -5,7 +5,7 @@ local log = require("kcrew.log")
 
 local M = {}
 
----@alias KcrewRole "user"|"assistant"|"tool"|"notice"|"system"|"card"|"permission"|"unknown"
+---@alias KcrewRole "user"|"assistant"|"tool"|"notice"|"system"|"card"|"permission"|"error"|"unknown"
 
 ---@class KcrewToolCall
 ---@field title string
@@ -45,8 +45,16 @@ local M = {}
 ---@field running boolean
 ---@field etag string?
 
-local ROLES =
-	{ user = true, assistant = true, tool = true, notice = true, system = true, card = true, permission = true }
+local ROLES = {
+	user = true,
+	assistant = true,
+	tool = true,
+	notice = true,
+	system = true,
+	card = true,
+	permission = true,
+	error = true,
+}
 local TOOL_PREFIX = "^Tool:%s*"
 
 ---@param value any

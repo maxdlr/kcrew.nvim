@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "key": "chat-5-1797016576",
+  "history_key": "dashboard:chat-5-1797016576",
+  "next_before": 0,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Reply with the single word: ok",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T19:16:16.943464+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-2359682b33224085"
+      },
+      "source_thread": "dashboard",
+      "source_user": "dashboard"
+    },
+    {
+      "role": "assistant",
+      "content": "ok",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T19:16:20.063732+00:00",
+      "meta": {
+        "mid": "m-604f6e77d3584a6f",
+        "turn_stats": {
+          "elapsed_ms": 3114,
+          "credits": 0.0703,
+          "model": "claude-haiku-5.5",
+          "ttft_ms": 3050,
+          "first_event_ms": 1334
+        }
+      },
+      "source_thread": "dashboard",
+      "source_user": "dashboard"
+    }
+  ],
+  "queue": [],
+  "total": 2,
+  "has_more": false,
+  "memory_mode": "persistent",
+  "mode": "",
+  "surface": "",
+  "folder_id": ""
+}
