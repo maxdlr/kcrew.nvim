@@ -8,8 +8,8 @@ vim.api.nvim_create_user_command("Kcrew", function(opts)
 end, {
 	nargs = "?",
 	desc = "Kcrew launcher, or run one of its subcommands",
-	complete = function()
-		return require("kcrew").SUBCOMMANDS
+	complete = function(arglead, cmdline)
+		return require("kcrew").complete(arglead, cmdline)
 	end,
 })
 
@@ -18,5 +18,6 @@ vim.api.nvim_create_autocmd("BufReadCmd", {
 	pattern = "kcrew://*",
 	callback = function(args)
 		vim.bo[args.buf].buftype = "nofile"
+		require("kcrew.ui.chat").attach_uri(args.buf, args.file)
 	end,
 })

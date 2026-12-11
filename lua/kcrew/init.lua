@@ -2,7 +2,7 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
-M.SUBCOMMANDS = { "status", "log", "bots" }
+M.SUBCOMMANDS = { "status", "log", "bots", "chat" }
 
 ---@param opts table?
 ---@return string[] errors
@@ -34,14 +34,35 @@ function M.bots()
 	require("kcrew.ui.bots").open()
 end
 
----@param _slug string? Bot to open; used from KC-004 on
-function M.chat(_slug)
-	notify("Chat", "The chat view is not implemented yet (KC-004).", vim.log.levels.INFO)
+---@param slug string? Bot to open; defaults to the last one used, then `default_bot`, then the picker
+---@param opts { split: boolean? }?
+function M.chat(slug, opts)
+	local chat = require("kcrew.ui.chat")
+	local target = slug or chat.last_slug or require("kcrew.config").get().default_bot
+	if not target then
+		return M.bots()
+	end
+	chat.open(target, opts)
+end
+
+---@param arglead string
+---@param cmdline string
+---@return string[]
+function M.complete(arglead, cmdline)
+	local candidates = M.SUBCOMMANDS
+	if cmdline:match("^%s*%S+%s+chat%s") then
+		candidates = vim.tbl_map(function(bot)
+			return bot.slug
+		end, require("kcrew.core.bots").list())
+	end
+	return vim.tbl_filter(function(candidate)
+		return vim.startswith(candidate, arglead)
+	end, candidates)
 end
 
 ---@param args string?
 function M.command(args)
-	local name = vim.trim(args or "")
+	local name, rest = vim.trim(args or ""):match("^(%S*)%s*(.*)$")
 	if name == "" then
 		name = "status"
 	end
@@ -53,7 +74,7 @@ function M.command(args)
 		)
 		return
 	end
-	M[name]()
+	M[name](rest ~= "" and rest or nil)
 end
 
 return M

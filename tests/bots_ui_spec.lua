@@ -192,23 +192,15 @@ describe("kcrew.ui.bots", function()
 		it("offers to open the app and to copy the slug", function()
 			local items = menus.items(bot())
 			assert.are.equal("Open in the app", items[1].label)
-			assert.is_false(items[1].disabled)
+			assert.is_falsy(items[1].disabled)
 			assert.are.equal("Copy the slug", items[2].label)
-		end)
-
-		it("disables the app action, with the reason, for a bot without a chat", function()
-			local without_chat = bot()
-			without_chat.slot_key = nil
-			local items = menus.items(without_chat)
-			assert.is_truthy(items[1].disabled)
-			assert.is_truthy(tostring(items[1].disabled):find("no chat yet", 1, true))
 		end)
 
 		it("hands the bot to the core when opening the app, and surfaces an error", function()
 			local opened
 			bots_core.open_in_app = function(b, cb)
 				opened = b
-				cb(nil, "`kirocrew open` failed (exit 2): boom")
+				cb(nil, "the app could not be opened: boom")
 			end
 			local item = menus.items(bot())[1]
 			item.action()

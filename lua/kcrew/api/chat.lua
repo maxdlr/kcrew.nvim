@@ -1,0 +1,236 @@
+local client = require("kcrew.gateway.client")
+local errors = require("kcrew.gateway.errors")
+local iso = require("kcrew.api.iso")
+local log = require("kcrew.log")
+
+local M = {}
+
+---@alias KcrewRole "user"|"assistant"|"tool"|"notice"|"system"|"unknown"
+
+---@class KcrewToolCall
+---@field title string
+---@field input string Raw JSON as sent by the bot
+---@field output string
+---@field kind string
+---@field done boolean
+---@field call_id string
+
+---@class KcrewTurnStats
+---@field elapsed_ms integer?
+---@field credits number?
+---@field model string?
+
+---@class KcrewStop
+---@field state string
+---@field outcome string
+
+---@class KcrewMessage
+---@field id string Stable identity (`meta.mid`)
+---@field role KcrewRole
+---@field raw_role string Role exactly as received
+---@field text string
+---@field ts integer? Epoch seconds
+---@field tool KcrewToolCall?
+---@field stats KcrewTurnStats?
+---@field stop KcrewStop?
+
+---@class KcrewHistoryPage
+---@field messages KcrewMessage[] In the order the gateway sent them
+---@field skipped integer Rows that could not be read
+---@field total integer
+---@field has_more boolean
+---@field next_before integer
+---@field running boolean
+---@field etag string?
+
+local ROLES = { user = true, assistant = true, tool = true, notice = true, system = true }
+local TOOL_PREFIX = "^Tool:%s*"
+
+---@param value any
+---@return string
+local function text(value)
+	return type(value) == "string" and value or ""
+end
+
+---@param value string
+---@return string
+local function encode(value)
+	return (value:gsub("[^%w%-%._~]", function(char)
+		return string.format("%%%02X", char:byte())
+	end))
+end
+
+---@param meta table
+---@param content string
+---@return KcrewToolCall
+local function decode_tool(meta, content)
+	return {
+		title = (content:gsub(TOOL_PREFIX, "")),
+		input = text(meta.input),
+		output = text(meta.output),
+		kind = text(meta.kind),
+		done = meta.done == true,
+		call_id = text(meta.tool_call_id),
+	}
+end
+
+---@param meta table
+---@return KcrewTurnStats?
+local function decode_stats(meta)
+	local stats = meta.turn_stats
+	if type(stats) ~= "table" then
+		return nil
+	end
+	return {
+		elapsed_ms = type(stats.elapsed_ms) == "number" and stats.elapsed_ms or nil,
+		credits = type(stats.credits) == "number" and stats.credits or nil,
+		model = type(stats.model) == "string" and stats.model or nil,
+	}
+end
+
+---@param content string
+---@return KcrewStop?
+local function decode_stop(content)
+	if content:sub(1, 1) ~= "{" then
+		return nil
+	end
+	local ok, data = pcall(vim.json.decode, content)
+	if not ok or type(data) ~= "table" or data.kind ~= "stop_event" then
+		return nil
+	end
+	return { state = text(data.state), outcome = text(data.outcome) }
+end
+
+---@param role string
+---@param ts integer?
+---@param content string
+---@return string
+local function fallback_id(role, ts, content)
+	return string.format("%s|%s|%d|%s", role, tostring(ts), #content, content:sub(1, 48))
+end
+
+---@param row any
+---@return KcrewMessage?
+function M.decode_message(row)
+	if type(row) ~= "table" then
+		return nil
+	end
+	local meta = type(row.meta) == "table" and row.meta or {}
+	local raw_role = text(row.role)
+	local role = ROLES[raw_role] and raw_role or "unknown"
+	local content = text(row.content)
+	local ts = iso.parse(row.ts)
+	local id = text(meta.mid)
+	if id == "" then
+		id = text(meta.id)
+	end
+	if id == "" then
+		id = fallback_id(raw_role, ts, content)
+	end
+	local message = { id = id, role = role, raw_role = raw_role, text = content, ts = ts }
+	if role == "tool" then
+		message.tool = decode_tool(meta, content)
+	elseif role == "assistant" then
+		message.stats = decode_stats(meta)
+	elseif role == "system" then
+		message.stop = decode_stop(content)
+	end
+	return message
+end
+
+---@param payload any Body of `GET /api/chat/slots/{slot}`
+---@param etag string?
+---@return KcrewHistoryPage? page
+---@return KcrewGatewayError? err
+function M.decode_history(payload, etag)
+	if type(payload) ~= "table" or type(payload.messages) ~= "table" then
+		return nil, errors.new("E_PROTOCOL", "Chat", "unexpected answer to the chat history")
+	end
+	local messages, skipped = {}, 0
+	for _, row in ipairs(payload.messages) do
+		local message = M.decode_message(row)
+		if message then
+			table.insert(messages, message)
+		else
+			skipped = skipped + 1
+		end
+	end
+	if skipped > 0 then
+		log.warn("chat", string.format("%d history row(s) ignored: unreadable", skipped))
+	end
+	return {
+		messages = messages,
+		skipped = skipped,
+		total = type(payload.total) == "number" and payload.total or #messages,
+		has_more = payload.has_more == true,
+		next_before = type(payload.next_before) == "number" and payload.next_before or 0,
+		running = payload.running == true,
+		etag = etag,
+	},
+		nil
+end
+
+---@param slug string
+---@param cb fun(slot_key: string?, err: KcrewGatewayError?)
+function M.open_thread(slug, cb)
+	client.request({
+		method = "POST",
+		path = "/api/members/" .. encode(slug) .. "/thread",
+		auth = "cookie",
+		json = {},
+	}, function(response, err)
+		if err then
+			return cb(nil, err)
+		end
+		local key = response and response.status == 200 and type(response.json) == "table" and response.json.slot_key
+		if type(key) ~= "string" or key == "" then
+			return cb(
+				nil,
+				errors.new(
+					"E_PROTOCOL",
+					"Chat",
+					"the gateway could not open this bot's chat (HTTP " .. tostring(response and response.status) .. ")"
+				)
+			)
+		end
+		cb(key, nil)
+	end)
+end
+
+---@class KcrewHistoryOpts
+---@field limit integer?
+---@field before integer?
+---@field etag string?
+
+---@param slot_key string
+---@param opts KcrewHistoryOpts
+---@param cb fun(page: KcrewHistoryPage?, err: KcrewGatewayError?, not_modified: boolean?)
+function M.history(slot_key, opts, cb)
+	local query = { "limit=" .. tostring(opts.limit or 100) }
+	if opts.before then
+		table.insert(query, "before=" .. tostring(opts.before))
+	end
+	client.request({
+		method = "GET",
+		path = "/api/chat/slots/" .. encode(slot_key) .. "?" .. table.concat(query, "&"),
+		auth = "cookie",
+		headers = opts.etag and { ["If-None-Match"] = opts.etag } or nil,
+	}, function(response, err)
+		if err then
+			return cb(nil, err)
+		end
+		if response and response.status == 304 then
+			return cb(nil, nil, true)
+		end
+		if not response or response.status ~= 200 then
+			return cb(
+				nil,
+				errors.new("E_PROTOCOL", "Chat", "the chat history answered HTTP " .. tostring(response and response.status))
+			)
+		end
+		local page, decode_err = M.decode_history(response.json, response.headers.etag)
+		cb(page, decode_err, false)
+	end)
+end
+
+return M

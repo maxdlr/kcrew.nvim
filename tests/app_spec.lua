@@ -2,29 +2,24 @@ local helpers = require("tests.helpers")
 local support = require("tests.support")
 
 describe("kcrew.api.app", function()
-	local app, captured, outcome
+	local app, opened, outcome
 
 	before_each(function()
 		helpers.unload({ "kcrew" })
-		require("kcrew.config").reset()
 		app = require("kcrew.api.app")
-		captured, outcome = nil, { code = 0, stdout = "", stderr = "" }
-		app.exepath = function(bin)
-			return "/usr/bin/" .. bin
-		end
-		app.system = function(cmd, _, on_exit)
-			captured = cmd
-			on_exit(outcome)
-			return {}
+		opened, outcome = nil, { {} }
+		app.open_url = function(url)
+			opened = url
+			return unpack(outcome)
 		end
 	end)
 
-	---@param slot_key string?
+	---@param name string?
 	---@return boolean? ok
 	---@return KcrewGatewayError? err
-	local function open(slot_key)
+	local function open(name)
 		local done, ok, err = false, nil, nil
-		app.open(slot_key, function(o, e)
+		app.open_member(name, function(o, e)
 			done, ok, err = true, o, e
 		end)
 		support.wait(function()
@@ -33,43 +28,38 @@ describe("kcrew.api.app", function()
 		return ok, err
 	end
 
-	it("runs `kirocrew open` with the slot key", function()
-		assert.is_true((open("member-mate.memory-x")))
-		assert.are.same({ "/usr/bin/kirocrew", "open", "member-mate.memory-x" }, captured)
+	it("opens the bot through the kirocrew:// scheme, by name", function()
+		assert.is_true((open("mate")))
+		assert.are.equal("kirocrew://members?member=mate", opened)
 	end)
 
-	it("refuses a bot that has no chat yet, without running anything", function()
-		for _, key in ipairs({ "", vim.NIL }) do
-			local _, err = open(key)
+	it("percent-encodes the name", function()
+		open("a b&c=d")
+		assert.are.equal("kirocrew://members?member=a%20b%26c%3Dd", opened)
+	end)
+
+	it("refuses an empty name without opening anything", function()
+		for _, name in ipairs({ "" }) do
+			local _, err = open(name)
 			assert.are.equal("E_PROTOCOL", err.code)
 		end
 		local _, err = open(nil)
-		assert.is_truthy(err.message:find("no chat yet", 1, true))
-		assert.is_nil(captured)
+		assert.are.equal("E_PROTOCOL", err.code)
+		assert.is_nil(opened)
 	end)
 
-	it("names kirocrew_bin when the CLI is missing", function()
-		app.exepath = function()
-			return ""
-		end
-		local _, err = open("k")
+	it("reports the reason when nothing can open the URL", function()
+		outcome = { nil, "no handler" }
+		local _, err = open("mate")
 		assert.are.equal("E_CLI", err.code)
-		assert.is_truthy(err.message:find("kirocrew_bin", 1, true))
+		assert.is_truthy(err.message:find("no handler", 1, true))
 	end)
 
-	it("reports a failing command with its exit code", function()
-		outcome = { code = 2, stdout = "", stderr = "no desktop app\nmore" }
-		local _, err = open("k")
-		assert.are.equal("E_CLI", err.code)
-		assert.is_truthy(err.message:find("exit 2", 1, true))
-		assert.is_truthy(err.message:find("no desktop app", 1, true))
-	end)
-
-	it("turns a command that cannot start into E_CLI", function()
-		app.system = function()
-			error("spawn failed")
+	it("turns a launcher that raises into E_CLI", function()
+		app.open_url = function()
+			error("boom")
 		end
-		local _, err = open("k")
+		local _, err = open("mate")
 		assert.are.equal("E_CLI", err.code)
 	end)
 end)

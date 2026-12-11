@@ -75,6 +75,15 @@ function M.picker()
 			end
 		end,
 		actions = {
+			kcrew_vsplit = function(picker, item)
+				if not item then
+					return
+				end
+				picker:close()
+				vim.schedule(function()
+					require("kcrew").chat(item.bot.slug, { split = true })
+				end)
+			end,
 			kcrew_menu = function(picker, item)
 				if not item then
 					return
@@ -96,12 +105,14 @@ function M.picker()
 		win = {
 			input = {
 				keys = {
+					["<A-d>"] = { "kcrew_vsplit", mode = { "n", "i" }, desc = "Open in a vertical split" },
 					["<C-a>"] = { "kcrew_menu", mode = { "n", "i" }, desc = "Actions" },
 					["<C-r>"] = { "kcrew_refresh", mode = { "n", "i" }, desc = "Refresh" },
 				},
 			},
 			list = {
 				keys = {
+					["<A-d>"] = { "kcrew_vsplit", desc = "Open in a vertical split" },
 					["<C-a>"] = { "kcrew_menu", desc = "Actions" },
 					["<C-r>"] = { "kcrew_refresh", desc = "Refresh" },
 				},

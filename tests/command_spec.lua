@@ -78,7 +78,18 @@ describe(":Kcrew", function()
 
 	it("completes the subcommands", function()
 		local completion = vim.fn.getcompletion("Kcrew ", "cmdline")
-		assert.are.same({ "status", "log", "bots" }, completion)
+		assert.are.same({ "status", "log", "bots", "chat" }, completion)
+	end)
+
+	it("filters the subcommands by what is typed", function()
+		assert.are.same({ "bots" }, vim.fn.getcompletion("Kcrew b", "cmdline"))
+	end)
+
+	it("completes the bot slugs after `chat`", function()
+		require("kcrew.core.bots").list = function()
+			return { { slug = "mate" }, { slug = "default" } }
+		end
+		assert.are.same({ "mate" }, vim.fn.getcompletion("Kcrew chat m", "cmdline"))
 	end)
 
 	it("applies setup() options to the logger", function()

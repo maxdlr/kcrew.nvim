@@ -1,0 +1,26 @@
+local iso = require("kcrew.api.iso")
+
+describe("kcrew.api.iso", function()
+	it("reads a UTC timestamp with a fraction", function()
+		assert.are.equal(1796991944, iso.parse("2026-12-11T12:25:44.985068+00:00"))
+	end)
+
+	it("applies a positive and a negative offset", function()
+		local utc = iso.parse("2026-12-11T12:00:00Z")
+		assert.are.equal(utc - 3600, iso.parse("2026-12-11T12:00:00+01:00"))
+		assert.are.equal(utc + 5 * 3600, iso.parse("2026-12-11T12:00:00-05:00"))
+	end)
+
+	it("handles leap days and the epoch", function()
+		assert.are.equal(0, iso.parse("1970-01-01T00:00:00Z"))
+		assert.are.equal(951782400, iso.parse("2000-02-29T00:00:00Z"))
+	end)
+
+	it("returns nil for anything unreadable", function()
+		assert.is_nil(iso.parse(nil))
+		assert.is_nil(iso.parse(42))
+		assert.is_nil(iso.parse("yesterday"))
+		assert.is_nil(iso.parse("2026-13-01T00:00:00Z"))
+		assert.is_nil(iso.parse("2026-12-11T12:00:00+nonsense"))
+	end)
+end)

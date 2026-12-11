@@ -1,0 +1,537 @@
+local bots = require("kcrew.core.bots")
+local chats = require("kcrew.core.chats")
+local highlights = require("kcrew.ui.highlights")
+local notify = require("kcrew.notify").notify
+local refs = require("kcrew.ui.refs")
+local render = require("kcrew.ui.render")
+
+local M = {}
+
+M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat")
+M.SCHEME = "kcrew://bot/"
+
+---@type string?
+M.last_slug = nil
+
+---@class KcrewView
+---@field slug string
+---@field rendered KcrewRendered?
+---@field loading_older boolean
+
+---@type table<integer, KcrewView>
+local views = {}
+
+---@type table<string, integer>
+local buffers = {}
+
+---@param slug string
+---@return string
+function M.uri(slug)
+	return M.SCHEME .. slug
+end
+
+---@param name string
+---@return string?
+function M.slug_of(name)
+	local slug = name:match("^kcrew://bot/(.+)$")
+	return slug
+end
+
+---@param buf integer
+---@return KcrewView?
+local function view_of(buf)
+	return views[buf]
+end
+
+---@param slug string
+---@return string
+local function bot_name(slug)
+	for _, bot in ipairs(bots.list()) do
+		if bot.slug == slug then
+			return bot.display
+		end
+	end
+	return slug
+end
+
+---@param buf integer
+---@param lines string[]
+local function write(buf, lines)
+	vim.bo[buf].modifiable = true
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.bo[buf].modifiable = false
+	vim.bo[buf].modified = false
+end
+
+---@param buf integer
+---@param view KcrewView
+local function paint_header(buf, view)
+	local chat = chats.get(view.slug)
+	local state = chat.running and "busy" or "idle"
+	for _, bot in ipairs(bots.list()) do
+		if bot.slug == view.slug then
+			state = bot.state
+		end
+	end
+	local summary = string.format("  %s  %d messages", state, chat.total)
+	if chat.has_more then
+		summary = summary .. " · older messages above"
+	end
+	vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, 0, 0, {
+		virt_lines_above = true,
+		virt_lines = {
+			{ { bot_name(view.slug), "KcrewHeader" }, { summary, "KcrewBotDim" } },
+			{ { string.rep("─", 48), "KcrewBotDim" } },
+		},
+	})
+end
+
+---@param win integer
+---@param view KcrewView
+---@return table
+local function capture(win, view)
+	local rendered = view.rendered
+	if not rendered then
+		return { bottom = true }
+	end
+	local info = vim.api.nvim_win_call(win, function()
+		return { cursor = vim.fn.line("."), top = vim.fn.line("w0"), last = vim.fn.line("$") }
+	end)
+	if info.cursor >= info.last then
+		return { bottom = true }
+	end
+	local function anchor(lnum)
+		local span = render.span_at(rendered.index, lnum)
+		return span and { id = span.id, offset = lnum - span.first } or nil
+	end
+	return { cursor = anchor(info.cursor), top = anchor(info.top) }
+end
+
+---@param rendered KcrewRendered
+---@param anchor { id: string, offset: integer }?
+---@return integer?
+local function locate(rendered, anchor)
+	if not anchor then
+		return nil
+	end
+	for _, span in ipairs(rendered.index) do
+		if span.id == anchor.id then
+			return math.min(span.first + anchor.offset, span.last)
+		end
+	end
+	return nil
+end
+
+---@param win integer
+---@param view KcrewView
+---@param anchor table
+local function restore(win, view, anchor)
+	local rendered = view.rendered
+	if not rendered then
+		return
+	end
+	if anchor.bottom then
+		pcall(vim.api.nvim_win_set_cursor, win, { math.max(#rendered.lines, 1), 0 })
+		return
+	end
+	local lnum, top = locate(rendered, anchor.cursor), locate(rendered, anchor.top)
+	if lnum then
+		vim.api.nvim_win_call(win, function()
+			vim.fn.winrestview({ lnum = lnum, topline = top or lnum, col = 0 })
+		end)
+	end
+end
+
+---@param buf integer
+function M.render(buf)
+	local view = view_of(buf)
+	if not view or not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	local chat = chats.get(view.slug)
+	local rendered = render.build(chat.messages, { bot_name = bot_name(view.slug), now = os.time() })
+	if #rendered.lines == 0 then
+		rendered.lines = { "No messages yet." }
+		rendered.folds = { "0" }
+	end
+	local anchors = {}
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		anchors[win] = capture(win, view)
+	end
+	write(buf, rendered.lines)
+	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
+	for _, mark in ipairs(rendered.marks) do
+		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
+			end_col = mark.end_col,
+			hl_group = mark.group,
+		})
+	end
+	view.rendered = rendered
+	paint_header(buf, view)
+	for win, anchor in pairs(anchors) do
+		if vim.api.nvim_win_is_valid(win) then
+			restore(win, view, anchor)
+		end
+	end
+end
+
+---@param buf integer
+---@param message string
+local function paint_message(buf, message)
+	local view = view_of(buf)
+	if view then
+		view.rendered = nil
+	end
+	write(buf, { message })
+	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
+end
+
+---@param cb fun()
+local function with_roster(cb)
+	if #bots.list() > 0 then
+		return cb()
+	end
+	bots.refresh(function()
+		cb()
+	end)
+end
+
+---@param buf integer
+function M.reload(buf)
+	local view = view_of(buf)
+	if not view then
+		return
+	end
+	local chat = chats.get(view.slug)
+	if not chat.loaded then
+		paint_message(buf, "Loading…")
+	end
+	with_roster(function()
+		chats.refresh(view.slug, function(_, message, changed)
+			if not vim.api.nvim_buf_is_valid(buf) then
+				return
+			end
+			if message then
+				if not chat.loaded then
+					return paint_message(buf, "Unable to load this chat: " .. message)
+				end
+				return notify("Chat", message, vim.log.levels.WARN)
+			end
+			if changed or not view.rendered then
+				M.render(buf)
+			end
+		end)
+	end)
+end
+
+---@param buf integer
+local function load_older(buf)
+	local view = view_of(buf)
+	if not view or view.loading_older or not chats.get(view.slug).has_more then
+		return
+	end
+	view.loading_older = true
+	chats.load_older(view.slug, function(_, message, added)
+		view.loading_older = false
+		if message then
+			return notify("Chat", message, vim.log.levels.WARN)
+		end
+		if added and added > 0 and vim.api.nvim_buf_is_valid(buf) then
+			M.render(buf)
+		end
+	end)
+end
+
+---@param buf integer
+---@return KcrewSpan?
+---@return KcrewMessage?
+local function message_at(buf)
+	local view = view_of(buf)
+	if not view or not view.rendered then
+		return nil, nil
+	end
+	local span, position = render.span_at(view.rendered.index, vim.fn.line("."))
+	if not span or not position then
+		return nil, nil
+	end
+	return span, chats.get(view.slug).messages[position]
+end
+
+---@param text string
+---@param what string
+local function copy(text, what)
+	vim.fn.setreg('"', text)
+	pcall(vim.fn.setreg, "+", text)
+	notify("Chat", "Copied " .. what, vim.log.levels.INFO)
+end
+
+local function open_ref()
+	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
+	if not ref then
+		return notify("Chat", "No file reference under the cursor.", vim.log.levels.INFO)
+	end
+	local path = refs.resolve(ref.path, vim.fn.getcwd())
+	if not path then
+		return notify("Chat", "No readable file for that reference.", vim.log.levels.INFO)
+	end
+	local previous = vim.fn.win_getid(vim.fn.winnr("#"))
+	if previous ~= 0 and previous ~= vim.api.nvim_get_current_win() then
+		local target = vim.api.nvim_win_get_buf(previous)
+		if not view_of(target) then
+			vim.api.nvim_set_current_win(previous)
+		end
+	end
+	vim.cmd.edit(vim.fn.fnameescape(path))
+	pcall(vim.api.nvim_win_set_cursor, 0, { ref.first, 0 })
+end
+
+---@param buf integer
+local function open_in_app(buf)
+	local view = view_of(buf)
+	if not view then
+		return
+	end
+	chats.open_in_app(view.slug, function(_, message)
+		if message then
+			notify("Chat", message, vim.log.levels.WARN)
+		end
+	end)
+end
+
+---@param buf integer
+local function menu(buf)
+	local view = view_of(buf)
+	local span, message = message_at(buf)
+	if not view or not span or not message then
+		return
+	end
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local cursor = vim.fn.line(".")
+	local block
+	for _, candidate in ipairs(render.code_blocks(lines, span.first, span.last)) do
+		if cursor >= candidate.first - 1 and cursor <= candidate.last + 1 then
+			block = candidate
+		end
+	end
+	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
+	local readable = ref and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil
+	require("honcho").menu(bot_name(view.slug), {
+		{
+			label = "Copy the message",
+			desc = message.role,
+			action = function()
+				copy(message.tool and message.tool.title or message.text, "the message")
+			end,
+		},
+		{
+			label = "Copy the code block",
+			disabled = not block and "no code block here" or false,
+			action = function()
+				copy(table.concat(vim.list_slice(lines, block.first, block.last), "\n"), "the code block")
+			end,
+		},
+		{
+			label = "Open the file reference",
+			disabled = not readable and "no readable file reference under the cursor" or false,
+			action = function()
+				open_ref()
+			end,
+		},
+		{
+			label = "Open in the app",
+			desc = "opens the bot in the app",
+			action = function()
+				open_in_app(buf)
+			end,
+		},
+	})
+end
+
+---@param buf integer
+---@param direction 1|-1
+local function jump(buf, direction)
+	local view = view_of(buf)
+	if not view or not view.rendered then
+		return
+	end
+	local cursor = vim.fn.line(".")
+	local target
+	if direction > 0 then
+		for _, span in ipairs(view.rendered.index) do
+			if span.first > cursor then
+				target = span.first
+				break
+			end
+		end
+	else
+		for position = #view.rendered.index, 1, -1 do
+			local span = view.rendered.index[position]
+			if span.first < cursor then
+				target = span.first
+				break
+			end
+		end
+	end
+	if target then
+		vim.api.nvim_win_set_cursor(0, { target, 0 })
+	end
+end
+
+---@return string
+function M.foldexpr()
+	local view = view_of(vim.api.nvim_get_current_buf())
+	local folds = view and view.rendered and view.rendered.folds
+	return folds and folds[vim.v.lnum] or "0"
+end
+
+---@param win integer
+local function apply_window(win)
+	local config = require("kcrew.config").get()
+	local opts = vim.wo[win]
+	opts.foldmethod = "expr"
+	opts.foldexpr = "v:lua.require'kcrew.ui.chat'.foldexpr()"
+	opts.foldtext = ""
+	opts.foldlevel = config.chat.fold_tools and 0 or 99
+	opts.foldenable = true
+	opts.wrap = true
+	opts.linebreak = true
+	opts.number = false
+	opts.relativenumber = false
+	opts.signcolumn = "no"
+end
+
+---@param buf integer
+local function keymaps(buf)
+	local function map(lhs, fn, desc)
+		vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "Kcrew: " .. desc })
+	end
+	map("<CR>", function()
+		menu(buf)
+	end, "message actions")
+	map("]m", function()
+		jump(buf, 1)
+	end, "next message")
+	map("[m", function()
+		jump(buf, -1)
+	end, "previous message")
+	map("gf", function()
+		open_ref()
+	end, "open the file reference")
+	map("go", function()
+		open_in_app(buf)
+	end, "open in the app")
+	map("R", function()
+		M.reload(buf)
+	end, "refresh")
+	map("q", function()
+		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
+			vim.cmd.close()
+		else
+			vim.cmd.bdelete()
+		end
+	end, "close")
+end
+
+---@param buf integer
+---@param slug string
+function M.attach(buf, slug)
+	if views[buf] then
+		return
+	end
+	views[buf] = { slug = slug, loading_older = false }
+	buffers[slug] = buf
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "hide"
+	vim.bo[buf].swapfile = false
+	vim.bo[buf].filetype = "kcrew"
+	vim.bo[buf].modifiable = false
+	pcall(vim.treesitter.language.register, "markdown", "kcrew")
+	pcall(vim.treesitter.start, buf, "markdown")
+	keymaps(buf)
+	local group = vim.api.nvim_create_augroup("kcrew_chat_" .. buf, { clear = true })
+	vim.api.nvim_create_autocmd("BufWinEnter", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			apply_window(vim.api.nvim_get_current_win())
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufEnter", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			if view_of(buf) and view_of(buf).rendered then
+				M.reload(buf)
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("CursorMoved", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			if vim.fn.line(".") <= 2 then
+				load_older(buf)
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufWipeout", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			views[buf] = nil
+			if buffers[slug] == buf then
+				buffers[slug] = nil
+			end
+		end,
+	})
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		apply_window(win)
+	end
+end
+
+---@param slug string
+---@return integer
+local function buffer_for(slug)
+	local existing = buffers[slug]
+	if existing and vim.api.nvim_buf_is_valid(existing) then
+		return existing
+	end
+	local buf = vim.api.nvim_create_buf(true, false)
+	vim.api.nvim_buf_set_name(buf, M.uri(slug))
+	M.attach(buf, slug)
+	return buf
+end
+
+---@param buf integer
+---@param name string Buffer name opened by `:edit` or a session restore
+function M.attach_uri(buf, name)
+	local slug = M.slug_of(name)
+	if not slug then
+		return
+	end
+	highlights.setup()
+	M.attach(buf, slug)
+	M.reload(buf)
+end
+
+---@param slug string
+---@param opts { split: boolean? }?
+function M.open(slug, opts)
+	highlights.setup()
+	local buf = buffer_for(slug)
+	if opts and opts.split then
+		vim.cmd.vsplit()
+	end
+	vim.api.nvim_win_set_buf(0, buf)
+	apply_window(vim.api.nvim_get_current_win())
+	M.last_slug = slug
+	M.reload(buf)
+end
+
+function M.reset()
+	views = {}
+	buffers = {}
+	M.last_slug = nil
+end
+
+return M

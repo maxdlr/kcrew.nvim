@@ -16,8 +16,7 @@ function M.items(bot)
 	return {
 		{
 			label = "Open in the app",
-			desc = "kirocrew open",
-			disabled = not bot.slot_key and "no chat yet: open it once in the app" or false,
+			desc = "opens the bot in the app",
 			action = function()
 				bots.open_in_app(bot, function(_, message)
 					if message then

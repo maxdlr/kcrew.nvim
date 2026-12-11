@@ -137,5 +137,96 @@ else
 	end
 end
 
+local with_chat = bots and vim.tbl_filter(function(bot)
+	return bot.has_dm
+end, bots)[1]
+if with_chat then
+	local chat_api = require("kcrew.api.chat")
+	local thread_done, slot_key, thread_err = false, nil, nil
+	chat_api.open_thread(with_chat.slug, function(key, err)
+		thread_done, slot_key, thread_err = true, key, err
+	end)
+	vim.wait(10000, function()
+		return thread_done
+	end, 20)
+	if not slot_key then
+		say("FAIL  chat thread: " .. (thread_err and thread_err.message or "no answer"))
+		failures = failures + 1
+	else
+		local history_done, newest, history_err, history_not_modified = false, nil, nil, nil
+		chat_api.history(slot_key, { limit = 100 }, function(page, err, not_modified)
+			history_done, newest, history_err, history_not_modified = true, page, err, not_modified
+		end)
+		vim.wait(10000, function()
+			return history_done
+		end, 20)
+		if not newest then
+			say("FAIL  chat history: " .. (history_err and history_err.message or "no answer"))
+			failures = failures + 1
+		else
+			local unknown = #vim.tbl_filter(function(message)
+				return message.role == "unknown"
+			end, newest.messages)
+			local detail =
+				string.format("%d messages, total %d, has_more=%s", #newest.messages, newest.total, tostring(newest.has_more))
+			if newest.skipped > 0 or unknown > 0 then
+				say(
+					string.format(
+						"DRIFT chat history: %d row(s) ignored, %d unknown role(s) (%s)",
+						newest.skipped,
+						unknown,
+						detail
+					)
+				)
+				failures = failures + 1
+			else
+				say("OK    chat history: " .. detail)
+			end
+			local etag_done, etag_not_modified = false, nil
+			chat_api.history(slot_key, { limit = 100, etag = newest.etag }, function(_, _, not_modified)
+				etag_done, etag_not_modified = true, not_modified
+			end)
+			vim.wait(10000, function()
+				return etag_done
+			end, 20)
+			say(
+				etag_not_modified and "OK    chat history: 304 on the validator"
+					or "NOTE  chat history: no 304 (the conversation moved or the validator is ignored)"
+			)
+			if newest.has_more then
+				local older_done, older, older_err = false, nil, nil
+				chat_api.history(slot_key, { limit = 100, before = newest.next_before }, function(page, err)
+					older_done, older, older_err = true, page, err
+				end)
+				vim.wait(10000, function()
+					return older_done
+				end, 20)
+				if not older then
+					say("FAIL  chat older page: " .. (older_err and older_err.message or "no answer"))
+					failures = failures + 1
+				else
+					local seen = {}
+					for _, message in ipairs(newest.messages) do
+						seen[message.id] = true
+					end
+					local duplicates = #vim.tbl_filter(function(message)
+						return seen[message.id]
+					end, older.messages)
+					say(
+						string.format(
+							"%s chat older page: %d messages, %d duplicate(s) of the newest page",
+							duplicates == 0 and "OK   " or "NOTE ",
+							#older.messages,
+							duplicates
+						)
+					)
+				end
+			end
+		end
+	end
+else
+	say("SKIP  chat history: no bot with a conversation yet")
+end
+
 say(failures == 0 and "live check passed" or string.format("live check: %d problem(s)", failures))
 vim.cmd(failures == 0 and "qa!" or "cquit 1")

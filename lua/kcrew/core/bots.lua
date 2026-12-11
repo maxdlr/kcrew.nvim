@@ -47,7 +47,7 @@ end
 ---@param bot KcrewBot
 ---@param cb fun(ok: boolean?, message: string?)
 function M.open_in_app(bot, cb)
-	app.open(bot.slot_key, function(ok, err)
+	app.open_member(bot.name, function(ok, err)
 		cb(ok, err and err.message or nil)
 	end)
 end

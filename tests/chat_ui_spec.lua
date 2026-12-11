@@ -1,0 +1,239 @@
+local helpers = require("tests.helpers")
+local support = require("tests.support")
+
+describe("kcrew.ui.chat", function()
+	local ui, chat_api, connection, bots, replies, notified, restore
+
+	---@param texts string[]
+	---@return KcrewHistoryPage
+	local function page(texts, extra)
+		local messages = {}
+		for position, text in ipairs(texts) do
+			table.insert(messages, {
+				id = "m" .. position,
+				role = position % 2 == 1 and "user" or "assistant",
+				raw_role = position % 2 == 1 and "user" or "assistant",
+				text = text,
+			})
+		end
+		return vim.tbl_extend("force", {
+			messages = messages,
+			skipped = 0,
+			total = #messages,
+			has_more = false,
+			next_before = 0,
+			running = false,
+			etag = '"e1"',
+		}, extra or {})
+	end
+
+	---@return integer
+	local function open(slug)
+		ui.open(slug or "mate")
+		local buf = vim.api.nvim_get_current_buf()
+		support.wait(function()
+			return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] ~= "Loading…"
+		end)
+		return buf
+	end
+
+	before_each(function()
+		helpers.unload({ "kcrew" })
+		vim.g.loaded_kcrew = nil
+		pcall(vim.api.nvim_del_user_command, "Kcrew")
+		vim.cmd("runtime plugin/kcrew.lua")
+		require("kcrew.config").reset()
+		ui = require("kcrew.ui.chat")
+		chat_api = require("kcrew.api.chat")
+		connection = require("kcrew.core.connection")
+		bots = require("kcrew.core.bots")
+		require("kcrew.core.chats").reset()
+		ui.reset()
+		connection.state = function()
+			return "online"
+		end
+		bots.list = function()
+			return { { slug = "mate", display = "Mate", slot_key = "slot-mate", state = "idle" } }
+		end
+		replies = { page({ "hello", "```lua\nprint(1)\n```\nsee a.lua:2", "again" }) }
+		chat_api.history = function(_, _, cb)
+			local reply = table.remove(replies, 1)
+			if reply == "304" then
+				return cb(nil, nil, true)
+			end
+			if reply and reply.err then
+				return cb(nil, reply.err)
+			end
+			cb(reply, nil, false)
+		end
+		notified, restore = helpers.capture_notifications()
+		vim.cmd("silent! %bwipeout!")
+	end)
+
+	after_each(function()
+		restore()
+		vim.cmd("silent! %bwipeout!")
+	end)
+
+	it("opens the history in a read-only scratch buffer named after the bot", function()
+		local buf = open()
+		assert.are.equal("kcrew://bot/mate", vim.api.nvim_buf_get_name(buf):match("kcrew://bot/mate"))
+		assert.are.equal("nofile", vim.bo[buf].buftype)
+		assert.are.equal("kcrew", vim.bo[buf].filetype)
+		assert.is_false(vim.bo[buf].modifiable)
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		assert.are.equal("▎ You", lines[1])
+		assert.are.equal("  hello", lines[2])
+		assert.are.equal("▎ Mate", lines[4])
+		assert.is_false(vim.bo[buf].modified)
+	end)
+
+	it("puts the cursor on the last line the first time", function()
+		open()
+		assert.are.equal(vim.fn.line("$"), vim.fn.line("."))
+	end)
+
+	it("defines the local keys", function()
+		local buf = open()
+		local lhs = {}
+		for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+			lhs[map.lhs] = true
+		end
+		for _, key in ipairs({ "<CR>", "]m", "[m", "gf", "go", "R", "q" }) do
+			assert.is_true(lhs[key], key)
+		end
+	end)
+
+	it("jumps between messages with ]m and [m", function()
+		local buf = open()
+		vim.api.nvim_win_set_cursor(0, { 1, 0 })
+		vim.cmd("normal ]m")
+		assert.are.equal(4, vim.fn.line("."))
+		vim.cmd("normal ]m")
+		assert.are.equal("▎ You", vim.api.nvim_buf_get_lines(buf, vim.fn.line(".") - 1, vim.fn.line("."), false)[1])
+		vim.cmd("normal [m")
+		assert.are.equal(4, vim.fn.line("."))
+	end)
+
+	it("answers the fold expression from the rendered tool calls", function()
+		replies = {
+			{
+				messages = {
+					{
+						id = "t",
+						role = "tool",
+						raw_role = "tool",
+						text = "Tool: x",
+						tool = { title = "x", input = '{"command":"ls"}', output = "a", kind = "", done = true, call_id = "" },
+					},
+				},
+				skipped = 0,
+				total = 1,
+				has_more = false,
+				next_before = 0,
+				running = false,
+			},
+		}
+		open()
+		vim.v.lnum = 1
+		assert.are.equal(">1", ui.foldexpr())
+		vim.v.lnum = 2
+		assert.are.equal("1", ui.foldexpr())
+	end)
+
+	it("does not touch the buffer when the gateway answers 304", function()
+		local buf = open()
+		local before = vim.api.nvim_buf_get_changedtick(buf)
+		table.insert(replies, "304")
+		vim.cmd("normal R")
+		vim.wait(100)
+		assert.are.equal(before, vim.api.nvim_buf_get_changedtick(buf))
+	end)
+
+	it("re-renders when the history changed", function()
+		local buf = open()
+		table.insert(replies, page({ "hello", "a", "again", "new" }, { etag = '"e2"' }))
+		vim.cmd("normal R")
+		support.wait(function()
+			return vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1] == "new" or vim.fn.line("$") > 10
+		end)
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		assert.are.equal("new", lines[#lines])
+	end)
+
+	it("shows why the chat cannot be loaded, without a stack of notifications", function()
+		replies = { { err = support.err("E_OFFLINE", "the gateway is offline") } }
+		local buf = open()
+		assert.are.equal(
+			"Unable to load this chat: the gateway is offline",
+			vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
+		)
+	end)
+
+	it("never puts message content in a notification", function()
+		local buf = open()
+		replies = { { err = support.err("E_OFFLINE", "offline") } }
+		vim.cmd("normal R")
+		support.wait(function()
+			return #notified > 0
+		end)
+		for _, entry in ipairs(notified) do
+			assert.is_nil(entry.message:find("hello", 1, true))
+		end
+		assert.is_true(vim.api.nvim_buf_is_valid(buf))
+	end)
+
+	it("is attached again when the buffer is opened by name", function()
+		open()
+		vim.cmd("silent! %bwipeout!")
+		ui.reset()
+		require("kcrew.core.chats").reset()
+		replies = { page({ "restored" }) }
+		vim.cmd("edit kcrew://bot/mate")
+		local buf = vim.api.nvim_get_current_buf()
+		support.wait(function()
+			return vim.api.nvim_buf_get_lines(buf, 1, 2, false)[1] == "  restored"
+		end)
+		assert.are.equal("kcrew", vim.bo[buf].filetype)
+		assert.is_false(vim.bo[buf].modifiable)
+	end)
+
+	it("opens the file behind a reference with gf, and refuses one outside the project", function()
+		local root = vim.fn.resolve(vim.fn.tempname())
+		vim.fn.mkdir(root, "p")
+		vim.fn.writefile({ "one", "two", "three" }, root .. "/a.lua")
+		local previous = vim.fn.getcwd()
+		vim.cmd.cd(root)
+		replies = { page({ "see a.lua:2", "and ../../etc/hosts:1" }) }
+		local buf = open()
+		vim.api.nvim_win_set_cursor(0, { 2, 7 })
+		vim.cmd("normal gf")
+		assert.are.equal(root .. "/a.lua", vim.fn.resolve(vim.api.nvim_buf_get_name(0)))
+		assert.are.equal(2, vim.fn.line("."))
+		vim.cmd("buffer " .. buf)
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		local target
+		for number, line in ipairs(lines) do
+			if line:find("hosts", 1, true) then
+				target = number
+			end
+		end
+		vim.api.nvim_win_set_cursor(0, { target, 8 })
+		vim.cmd("normal gf")
+		assert.are.equal(buf, vim.api.nvim_get_current_buf())
+		vim.cmd.cd(previous)
+		vim.fn.delete(root, "rf")
+	end)
+
+	it("splits when asked", function()
+		open()
+		local windows = #vim.api.nvim_tabpage_list_wins(0)
+		ui.open("mate", { split = true })
+		assert.are.equal(windows + 1, #vim.api.nvim_tabpage_list_wins(0))
+	end)
+
+	it("remembers the last bot", function()
+		open()
+		assert.are.equal("mate", ui.last_slug)
+	end)
+end)

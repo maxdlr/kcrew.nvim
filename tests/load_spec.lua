@@ -52,6 +52,12 @@ describe("loading kcrew", function()
 			"kcrew.ui.highlights",
 			"kcrew.ui.menus",
 			"kcrew.ui.bots",
+			"kcrew.api.iso",
+			"kcrew.api.chat",
+			"kcrew.core.chats",
+			"kcrew.ui.render",
+			"kcrew.ui.refs",
+			"kcrew.ui.chat",
 		}) do
 			require(name)
 		end

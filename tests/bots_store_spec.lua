@@ -109,14 +109,14 @@ describe("kcrew.core.bots", function()
 		assert.are.equal("a", seen[1].slug)
 	end)
 
-	it("opens a bot in the app through its slot key", function()
+	it("opens a bot in the app by its name", function()
 		local captured
-		app.open = function(slot_key, cb)
-			captured = slot_key
+		app.open_member = function(name, cb)
+			captured = name
 			cb(true)
 		end
 		local done, ok = false, nil
-		bots.open_in_app({ slot_key = "member-x" }, function(o)
+		bots.open_in_app({ name = "member-x" }, function(o)
 			done, ok = true, o
 		end)
 		assert.is_true(done)
@@ -125,7 +125,7 @@ describe("kcrew.core.bots", function()
 	end)
 
 	it("hands the error message of the app to the caller", function()
-		app.open = function(_, cb)
+		app.open_member = function(_, cb)
 			cb(nil, support.err("E_CLI", "no chat yet"))
 		end
 		local message

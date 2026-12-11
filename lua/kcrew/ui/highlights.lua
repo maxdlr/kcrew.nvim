@@ -8,6 +8,12 @@ M.LINKS = {
 	KcrewBotQuestion = "DiagnosticInfo",
 	KcrewBotUnread = "DiagnosticHint",
 	KcrewBotDim = "Comment",
+	KcrewUser = "DiagnosticInfo",
+	KcrewBot = "DiagnosticOk",
+	KcrewHeader = "Title",
+	KcrewTool = "Comment",
+	KcrewToolDetail = "Comment",
+	KcrewNotice = "Comment",
 }
 
 ---@type table<KcrewBotState, string>

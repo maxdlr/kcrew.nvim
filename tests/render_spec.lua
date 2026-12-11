@@ -1,0 +1,167 @@
+local render = require("kcrew.ui.render")
+
+local NOW = 1796991944
+
+---@param fields table
+---@return KcrewMessage
+local function message(fields)
+	return vim.tbl_extend("force", { id = tostring(math.random()), role = "user", raw_role = "user", text = "" }, fields)
+end
+
+local function build(messages)
+	return render.build(messages, { bot_name = "Mate", now = NOW })
+end
+
+describe("kcrew.ui.render", function()
+	it("renders a user message with an indented body", function()
+		local out = build({ message({ role = "user", text = "hello\nworld", ts = NOW }) })
+		assert.are.equal("▎ You  " .. os.date("%H:%M", NOW), out.lines[1])
+		assert.are.same({ "  hello", "  world" }, { out.lines[2], out.lines[3] })
+		assert.are.equal("KcrewUser", out.marks[1].group)
+	end)
+
+	it("renders an assistant message with model and duration", function()
+		local out = build({
+			message({
+				role = "assistant",
+				raw_role = "assistant",
+				text = "# Title\nbody",
+				ts = NOW,
+				stats = { model = "auto", elapsed_ms = 1813 },
+			}),
+		})
+		assert.are.equal("▎ Mate  " .. os.date("%H:%M", NOW) .. " · auto · 1.8 s", out.lines[1])
+		assert.are.same({ "# Title", "body" }, { out.lines[2], out.lines[3] })
+	end)
+
+	it("shows the date when the message is from another day", function()
+		local yesterday = NOW - 2 * 86400
+		local out = build({ message({ ts = yesterday }) })
+		assert.is_truthy(out.lines[1]:find(os.date("%m-%d %H:%M", yesterday), 1, true))
+	end)
+
+	it("separates messages with a blank line and indexes their lines", function()
+		local out = build({ message({ id = "a", text = "1" }), message({ id = "b", text = "2\n3" }) })
+		assert.are.same({ first = 1, last = 2 }, { first = out.index[1].first, last = out.index[1].last })
+		assert.are.equal("", out.lines[3])
+		assert.are.same({ "b", 4, 6 }, { out.index[2].id, out.index[2].first, out.index[2].last })
+	end)
+
+	describe("tool calls", function()
+		local function tool(output)
+			return message({
+				role = "tool",
+				raw_role = "tool",
+				tool = {
+					title = "List files",
+					input = '{"command":"ls -la"}',
+					output = output,
+					kind = "execute",
+					done = true,
+					call_id = "c1",
+				},
+			})
+		end
+
+		it("shows one header line, with the detail below it in the same fold", function()
+			local out = build({ tool("a\nb") })
+			assert.are.equal("  ▸ List files  ✓", out.lines[1])
+			assert.are.equal("    in   ls -la", out.lines[2])
+			assert.are.same({ ">1", "1", "1", "1" }, out.folds)
+		end)
+
+		it("truncates a long output at 40 lines", function()
+			local lines = {}
+			for number = 1, 100 do
+				table.insert(lines, "line " .. number)
+			end
+			local out = build({ tool(table.concat(lines, "\n")) })
+			assert.are.equal("    line 40", out.lines[42])
+			assert.are.equal("    … (60 more lines)", out.lines[#out.lines])
+			assert.are.equal(1 + 1 + 40 + 1, #out.lines)
+		end)
+
+		it("does not fold a call without detail", function()
+			local out = build({
+				message({
+					role = "tool",
+					tool = { title = "T", input = "", output = "", kind = "", done = false, call_id = "" },
+				}),
+			})
+			assert.are.same({ "  ▸ T  …" }, out.lines)
+			assert.are.same({ "0" }, out.folds)
+		end)
+
+		it("keeps a non-JSON input as it is", function()
+			local plain = build({
+				message({
+					role = "tool",
+					tool = { title = "T", input = "not json", output = "", kind = "", done = true, call_id = "" },
+				}),
+			})
+			assert.are.equal("    in   not json", plain.lines[2])
+		end)
+	end)
+
+	describe("other roles", function()
+		it("renders a notice, dimmed and without its leading glyph twice", function()
+			local out = build({ message({ role = "notice", raw_role = "notice", text = "ℹ Model changed" }) })
+			assert.are.equal("ℹ Model changed", out.lines[1])
+			assert.are.equal("KcrewNotice", out.marks[1].group)
+		end)
+
+		it("renders a stop event", function()
+			local out =
+				build({ message({ role = "system", raw_role = "system", stop = { state = "stopped", outcome = "soft" } }) })
+			assert.are.equal("⏹ stopped", out.lines[1])
+		end)
+
+		it("renders another system line as plain dimmed text", function()
+			local out = build({ message({ role = "system", raw_role = "system", text = "hello" }) })
+			assert.are.equal("hello", out.lines[1])
+		end)
+
+		it("renders an unknown role without failing, and counts it", function()
+			local out = build({ message({ role = "unknown", raw_role = "hologram", text = "boo" }) })
+			assert.are.equal("? hologram  boo", out.lines[1])
+			assert.are.equal(1, out.unknown)
+		end)
+
+		it("copes with an empty text and a CRLF text", function()
+			local out = build({ message({ text = "" }), message({ text = "a\r\nb\r\n\r\n" }) })
+			for _, line in ipairs(out.lines) do
+				assert.is_nil(line:find("[\r\n]"))
+			end
+		end)
+	end)
+
+	it("renders 1000 messages in well under 300 ms", function()
+		local messages = {}
+		for number = 1, 1000 do
+			table.insert(messages, message({ id = "m" .. number, text = "line one\nline two\nline three", ts = NOW }))
+		end
+		local started = vim.uv.hrtime()
+		local out = build(messages)
+		local elapsed_ms = (vim.uv.hrtime() - started) / 1e6
+		assert.is_true(#out.lines >= 4999)
+		assert.is_true(elapsed_ms < 300, "took " .. elapsed_ms .. " ms")
+	end)
+
+	describe("span_at", function()
+		it("finds the message of a line, or nothing between messages", function()
+			local out = build({ message({ id = "a", text = "1" }), message({ id = "b", text = "2" }) })
+			assert.are.equal("a", render.span_at(out.index, 2).id)
+			assert.is_nil(render.span_at(out.index, 3))
+			local span, position = render.span_at(out.index, 5)
+			assert.are.same({ "b", 2 }, { span.id, position })
+			assert.is_nil(render.span_at(out.index, 99))
+		end)
+	end)
+
+	describe("code_blocks", function()
+		it("returns the content lines of each fenced block", function()
+			local lines = { "intro", "```lua", "a", "b", "```", "text", "```", "open" }
+			assert.are.same({ { first = 3, last = 4 }, { first = 8, last = 8 } }, render.code_blocks(lines, 1, 8))
+		end)
+	end)
+end)
