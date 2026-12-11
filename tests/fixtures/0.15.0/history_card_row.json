@@ -1,0 +1,19 @@
+{
+  "role": "card",
+  "content": "Set the milestones for “mate”",
+  "cls": "msg msg-card",
+  "ts": "2026-12-11T12:00:00+00:00",
+  "meta": {
+    "mid": "m-synthetic-card",
+    "card": {
+      "surface": "change",
+      "id": "card_synthetic_0002",
+      "slot": "member-mate",
+      "title": "Set the milestones for “mate”",
+      "status": "pending",
+      "kind": "crewmate.key_results",
+      "risk": "normal",
+      "rev": 1
+    }
+  }
+}

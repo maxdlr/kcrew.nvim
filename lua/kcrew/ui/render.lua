@@ -29,6 +29,7 @@ local UNKNOWN_WIDTH = 80
 ---@field bot_name string
 ---@field approval KcrewApproval? Tool call waiting for a decision
 ---@field question KcrewQuestionCard? Question waiting for an answer
+---@field cards table<string, KcrewCard>? Full cards by id, when the gateway listed them
 ---@field now integer? Epoch seconds
 
 ---@param ts integer?
@@ -138,6 +139,61 @@ local function push_tool(builder, tool)
 	end
 end
 
+---@param builder KcrewBuilder
+---@param change KcrewCardChange
+local function push_change(builder, change)
+	if #change.add > 0 or #change.remove > 0 then
+		push(builder, "  " .. change.label .. ":", "KcrewToolDetail")
+		for _, item in ipairs(change.add) do
+			push(builder, "    + " .. format.truncate(item, UNKNOWN_WIDTH), "KcrewToolDetail")
+		end
+		for _, item in ipairs(change.remove) do
+			push(builder, "    - " .. format.truncate(item, UNKNOWN_WIDTH), "KcrewToolDetail")
+		end
+	elseif change.before or change.after then
+		local line = change.before and (change.before .. " → " .. (change.after or "(removed)")) or change.after or ""
+		push(builder, "  " .. change.label .. ": " .. format.truncate(line, UNKNOWN_WIDTH), "KcrewToolDetail")
+	else
+		push(builder, "  " .. change.label, "KcrewToolDetail")
+	end
+end
+
+---A card of the app (a bot's proposal): what it says, and what can be done with it here.
+---@param message KcrewMessage
+---@param detail KcrewCard? The card as the card list describes it
+---@param now integer
+---@param builder KcrewBuilder
+local function push_card(message, detail, now, builder)
+	local ref = message.card
+	if not ref and not detail then
+		return push(builder, "▤ card · " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
+	end
+	local title = detail and detail.title ~= "" and detail.title or ref and ref.title ~= "" and ref.title or message.text
+	local status = detail and detail.status or ref and ref.status or ""
+	local risk = detail and detail.risk or ref and ref.risk or ""
+	local head = "▌ Card · " .. format.truncate(title, 100)
+	if status ~= "" then
+		head = head .. "  [" .. status .. (risk ~= "" and risk ~= "normal" and (" · " .. risk .. " risk") or "") .. "]"
+	end
+	push(builder, head, "KcrewCard")
+	if detail then
+		if detail.reason ~= "" then
+			push(builder, "  Why: " .. format.truncate(detail.reason, 300), "KcrewToolDetail")
+		end
+		for _, change in ipairs(detail.changes) do
+			push_change(builder, change)
+		end
+	elseif ref and ref.summary ~= "" then
+		push(builder, "  " .. format.truncate(ref.summary, 300), "KcrewToolDetail")
+	end
+	if status == "pending" then
+		local left = detail and detail.expires_at and (detail.expires_at - now) or nil
+		local expiry = left and left > 0 and string.format(" · answer within %s", (format.ago(left, 0):gsub(" ", "")))
+			or ""
+		push(builder, "  gc decline · go open in the app to apply" .. expiry, "KcrewNotice")
+	end
+end
+
 ---@param message KcrewMessage
 ---@param opts KcrewRenderOpts
 ---@param now integer
@@ -166,7 +222,7 @@ local function push_message(message, opts, now, builder)
 	elseif role == "error" then
 		push(builder, "✗ " .. format.truncate((message.text:gsub("^Error:%s*", "")), 400), "KcrewError")
 	elseif role == "card" then
-		push(builder, "▤ card · " .. format.truncate(message.text, UNKNOWN_WIDTH), "KcrewNotice")
+		push_card(message, message.card and opts.cards and opts.cards[message.card.id] or nil, now, builder)
 	elseif role == "system" then
 		if message.stop then
 			local state = message.stop.state ~= "" and message.stop.state or "stopped"

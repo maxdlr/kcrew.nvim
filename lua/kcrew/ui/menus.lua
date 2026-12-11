@@ -108,6 +108,7 @@ end
 ---@field approval boolean A tool call waits for a decision
 ---@field destructive boolean That tool call looks destructive (no "always")
 ---@field question boolean A question waits for an answer
+---@field card boolean The message under the cursor is a card that waits for a decision
 ---@field busy boolean A turn is running
 ---@field message string? Role of the message under the cursor
 ---@field block boolean The cursor is in a code block
@@ -123,6 +124,7 @@ end
 ---@field always fun()
 ---@field answer fun()
 ---@field dismiss fun()
+---@field decline_card fun()
 ---@field stop fun()
 ---@field open_ref fun()
 ---@field copy_block fun()
@@ -158,6 +160,9 @@ function M.chat_items(ctx, act)
 	if ctx.question then
 		add("Answer the question", nil, act.answer)
 		add("Dismiss the question", nil, act.dismiss)
+	end
+	if ctx.card then
+		add("Decline the card", "the bot is told; nothing is applied", act.decline_card)
 	end
 	if ctx.ref then
 		add("Open the file reference", nil, act.open_ref)

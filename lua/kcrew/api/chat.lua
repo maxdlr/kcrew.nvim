@@ -20,6 +20,15 @@ local M = {}
 ---@field credits number?
 ---@field model string?
 
+---@class KcrewCardRef What the transcript row of a card says about it (the full card comes from the card list)
+---@field id string
+---@field surface string
+---@field kind string
+---@field status string
+---@field title string
+---@field risk string
+---@field summary string
+
 ---@class KcrewStop
 ---@field state string
 ---@field outcome string
@@ -33,6 +42,7 @@ local M = {}
 ---@field tool KcrewToolCall?
 ---@field stats KcrewTurnStats?
 ---@field stop KcrewStop?
+---@field card KcrewCardRef?
 ---@field streaming boolean? Partial answer of a turn still running
 ---@field via string? Set when the message comes from another client
 
@@ -99,6 +109,24 @@ local function decode_stats(meta)
 	}
 end
 
+---@param meta table
+---@return KcrewCardRef?
+local function decode_card_ref(meta)
+	local card = meta.card
+	if type(card) ~= "table" or type(card.id) ~= "string" or card.id == "" then
+		return nil
+	end
+	return {
+		id = card.id,
+		surface = text(card.surface),
+		kind = text(card.kind),
+		status = text(card.status),
+		title = text(card.title),
+		risk = text(card.risk),
+		summary = text(card.summary),
+	}
+end
+
 ---@param content string
 ---@return KcrewStop?
 local function decode_stop(content)
@@ -146,6 +174,8 @@ function M.decode_message(row)
 		message.stats = decode_stats(meta)
 	elseif role == "system" then
 		message.stop = decode_stop(content)
+	elseif role == "card" then
+		message.card = decode_card_ref(meta)
 	end
 	return message
 end

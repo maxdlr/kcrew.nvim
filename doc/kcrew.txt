@@ -1,0 +1,307 @@
+*kcrew.txt*  Talk to your Kiro Crew bots from Neovim
+
+================================================================================
+CONTENTS                                                      *kcrew-contents*
+
+  1. Introduction ........................ |kcrew-introduction|
+  2. Requirements ........................ |kcrew-requirements|
+  3. Setup and options ................... |kcrew-setup|
+  4. Commands ............................ |kcrew-commands|
+  5. Menus ............................... |kcrew-menus|
+  6. The chat buffer ..................... |kcrew-chat|
+  7. Approvals, questions and cards ...... |kcrew-actions|
+  8. Conversations ....................... |kcrew-conversations|
+  9. Inspecting a bot .................... |kcrew-inspect|
+ 10. Editor context ...................... |kcrew-context|
+ 11. Statusline and notifications ........ |kcrew-presence|
+ 12. Highlights .......................... |kcrew-highlights|
+ 13. Health and troubleshooting .......... |kcrew-health|
+ 14. Security ............................ |kcrew-security|
+
+================================================================================
+1. INTRODUCTION                                           *kcrew-introduction*
+
+kcrew.nvim lets you converse with your Kiro Crew bots from Neovim, in the same
+conversation as the Kiro Crew app: what you type in the app shows up in
+Neovim and the other way around.
+
+It talks to the gateway that the Kiro Crew desktop app runs on this machine
+(loopback only). Those `/api/*` routes are internal and carry no stability
+promise: the plugin is tested against gateway 0.15.x. A newer gateway of the
+same major version works with one warning; an older or unreadable version
+switches the plugin to read-only.
+
+The plugin only talks to Kiro / Kiro Crew. It never calls, installs or
+configures any other AI tool.
+
+================================================================================
+2. REQUIREMENTS                                           *kcrew-requirements*
+
+  - Neovim >= 0.10 (tested on 0.12)
+  - snacks.nvim (pickers)
+  - honcho.nvim (menus and confirmations)
+  - `curl`
+  - `kirocrew` in the `PATH` of Neovim (used only to obtain a session token)
+  - the Kiro Crew app (it owns the gateway); the plugin starts it for you
+    when a command needs it (|kcrew-app|)
+
+================================================================================
+3. SETUP AND OPTIONS                                             *kcrew-setup*
+
+>lua
+    require("kcrew").setup({
+      kirocrew_bin = "kirocrew",
+      gateway = { port = 5476 },
+      app = { autostart = true, start_timeout_ms = 30000 },
+      default_bot = nil,
+      history = { page = 100 },
+      chat = {
+        fold_tools = true,
+        show_thinking = false,
+        follow = "auto",
+        poll_ms = 1000,
+        number = true,
+        relativenumber = true,
+        signs = true,
+      },
+      approval = { confirm = { "%f[%w]rm%s", "git%s+push" --[[ ... ]] } },
+      send = {
+        deny = { ".env", ".env.*", "*.pem", "*.key" --[[ ... ]] },
+        templates = { selection = "...", file = "...", diagnostics = "..." },
+      },
+      notify = { reply = true, approval = true, question = true, mute = false },
+      menu = { border_color = "#A1C7FF" },
+      style = { section_border_character = "▌ ", icons = "nerd" },
+      log = { level = "warn" },
+    })
+<
+
+An invalid value produces a warning and the default is kept: setup never
+raises.
+
+                                                                   *kcrew-app*
+`app.autostart`              Start the Kiro Crew app when a command needs the
+                             gateway and it is not running (default `true`).
+                             Only commands you type do this, never background
+                             reads. On macOS it runs `open -b
+                             com.amazon.kiro.crew`; elsewhere it opens the
+                             `kirocrew://` URL.
+`app.start_timeout_ms`       How long to wait for the gateway after starting
+                             the app (default `30000`).
+`kirocrew_bin`               Name or path of the `kirocrew` executable.
+`gateway.port`               Port of the gateway. The `KIROCREW_PORT`
+                             environment variable wins when it is set.
+`default_bot`                Bot opened by `:Kcrew chat` before any was used.
+`history.page`               Messages read per page (1 to 500).
+`chat.fold_tools`            Fold tool calls (default `true`).
+`chat.show_thinking`         Show the bot's reasoning (default `false`).
+`chat.poll_ms`               Read cadence while a turn runs and the live
+                             connection is down.
+`chat.number`, `chat.relativenumber`, `chat.signs`
+                             Gutter of a chat.
+`approval.confirm`           Lua patterns: a tool call that matches asks for a
+                             second confirmation before it is approved.
+`send.deny`                  File name globs that are never sent to a bot.
+`send.templates`             Text put in the message box by |:Kcrew-send|.
+                             Placeholders: `{file}`, `{lines}`, `{filetype}`,
+                             `{selection}`, `{diagnostics}`, `{branch}`.
+`notify.*`                   Which events show a notification, and `mute`.
+`menu.border_color`          Border of the menus.
+`style.icons`                `nerd` or `ascii`.
+`log.level`                  `error`, `warn`, `info` or `debug`.
+
+================================================================================
+4. COMMANDS                                                   *kcrew-commands*
+
+All commands are subcommands of `:Kcrew` and complete with <Tab>.
+
+:Kcrew                    Open the general menu (|kcrew-menus|). Starts the app
+                          first when it is not running.
+:Kcrew status             Connect and show the state, the gateway version and
+                          the live connection.
+:Kcrew bots               Picker of the bots.
+:Kcrew chat [bot]         Open a bot's chat (default: the last one used).
+:Kcrew chats              Picker of the conversations that are not a bot's DM.
+:Kcrew resume             Reopen the conversation closed last from this
+                          Neovim.
+:Kcrew input [bot]        Open the message box of a bot.
+:Kcrew stop [bot]         Stop the running turn.
+:Kcrew next              Next bot.
+:Kcrew prev              Previous bot.
+:Kcrew attention          Next bot that waits for you (approval, question or
+                          unread message).
+:Kcrew sidebar            Toggle the bot list on the left.
+                                                                 *:Kcrew-send*
+:Kcrew send [selection|file|diagnostics] [bot]
+                          Put the selection (with a range), the path of the
+                          file or the diagnostics in the message box of a bot.
+                          Nothing is sent until you send it.
+:Kcrew inspect {facet} [bot]
+                          Read one facet of a bot: `briefing`, `rules`,
+                          `goals` or `activity` (|kcrew-inspect|).
+:Kcrew mute {duration|off}
+                          Mute notifications: `30s`, `10m`, `2h`, or `off`.
+:Kcrew log                Open the log file.
+:checkhealth kcrew        Diagnostics (|kcrew-health|).
+
+No global mapping is defined. Example:
+>lua
+    vim.keymap.set("n", "<leader>kk", "<cmd>Kcrew<cr>")
+    vim.keymap.set("x", "<leader>km", ":Kcrew send selection<cr>")
+<
+
+================================================================================
+5. MENUS                                                         *kcrew-menus*
+
+Everything is reachable from two menus. An item that does not apply is not
+shown (nothing is grayed out), and the first items are the ones the current
+context calls for.
+
+General menu (`:Kcrew`), in this order: the next bot that waits for you, Chat
+(the last chat), Bots, Chats, Reopen the last closed chat (when there is one),
+Write a message, Send this file path / Send the diagnostics (when the buffer
+has a file / diagnostics), Bot list, Mute / Unmute, Status, Log, Health.
+
+Chat menu (<CR> in a chat), in this order:
+
+  1. what waits for you: Approve / Refuse / Always allow the tool call, Answer
+     / Dismiss the question, Decline the card
+  2. what is under the cursor: the file reference, the code block
+  3. Stop the turn (while a turn runs)
+  4. Copy the message, List the file references
+  5. Write a message, Fork, Search the history
+  6. Next bot waiting for me, Next / Previous bot, Bot list, Mute / Unmute
+  7. a bot's chat: Inspect this bot, Open in the app, Start from a clean
+     context; a conversation: Rename, Change the model, Close it
+
+================================================================================
+6. THE CHAT BUFFER                                                *kcrew-chat*
+
+A bot's chat is the buffer `kcrew://bot/<slug>`; a conversation is
+`kcrew://chat/<key>`. Both can be reopened with `:edit`, so a session restore
+brings them back. The history is read in pages of `history.page`; scroll to the
+top to load older messages. Tool calls are folded (`za`, `zR`, `zM`); their
+output is cut at 40 lines.
+
+The answer arrives as it is written (WebSocket). When the live connection is
+down the plugin reads the chat again every `chat.poll_ms` while a turn runs.
+
+Keys in the chat (buffer-local):
+
+  <CR>   menu                    i       write a message
+  <C-c>  stop the turn           R       read again
+  ]m [m  next / previous message ]b [b   next / previous bot
+  gf     open file:line          gQ      file references to quickfix
+  go     open in the app         q       close
+  ga gd gA   approve / refuse / always allow the tool call
+  gq gx      answer / dismiss the question
+  gc         decline the card under the cursor
+
+In the message box: <C-CR> or <C-s> send, <CR> sends in Normal mode, <C-c> stops
+the turn, <C-f> completes `@file` in Insert mode, `q` closes (the draft is
+kept).
+
+================================================================================
+7. APPROVALS, QUESTIONS AND CARDS                              *kcrew-actions*
+
+A tool call that waits for you appears as a block in the chat. `ga` approves
+it, `gd` refuses it. A command that matches `approval.confirm`, or a write
+outside the project, asks a second time with Refuse first. `gA` allows this
+command for good (`trust_command`) after a separate confirmation, and is
+refused for a destructive command. Nothing is ever approved automatically.
+
+A question from the bot is answered with `gq` (one menu per question, `Other…`
+for free text) or dismissed with `gx`. A question with several choices is
+answered in the app.
+
+A card (a change the bot proposes, such as a goal) is shown in full: title,
+status, risk, reason and what changes. `gc` declines it (the bot is told,
+nothing is applied). Applying a card is done in the app (`go`): the gateway has
+no route to apply it, and the plugin does not imitate the browser.
+
+================================================================================
+8. CONVERSATIONS                                         *kcrew-conversations*
+
+`:Kcrew chats` lists the conversations that are not a bot's DM, those that wait
+for you first. In the picker: <CR> opens, <A-d> opens in a split, <C-n> starts
+a new chat (choose the agent, then an optional title), <C-a> opens the actions,
+<C-r> reads again.
+
+In a conversation's menu: Fork from this message (or the whole conversation),
+Search the history (results in a picker, <CR> jumps to the message), Rename,
+Change the model (applied after the running turn when one runs), and Close.
+Closing keeps the history; `:Kcrew resume` reopens the last one closed from
+this Neovim. A bot's chat is never closed from here.
+
+================================================================================
+9. INSPECTING A BOT                                            *kcrew-inspect*
+
+`:Kcrew inspect {facet} [bot]`, "Inspect this bot" in the chat menu and
+"Inspect the bot" in the actions of the bots picker open a read-only buffer
+`kcrew://bot/<slug>/<facet>`: the bot's `briefing` (its own notes), its `rules`,
+its `goals` (with key results, reports and check-ins) and its `activity`.
+`R` reads again, `q` closes. Nothing here can be edited: the plugin only reads.
+
+================================================================================
+10. EDITOR CONTEXT                                             *kcrew-context*
+
+|:Kcrew-send| composes a message from the editor and puts it in the message
+box of the bot you choose, so you read and complete it before sending. Files
+that match `send.deny` (secrets, keys, credentials) are refused without being
+read. In the message box, <C-f> completes `@file` with the project files.
+
+================================================================================
+11. STATUSLINE AND NOTIFICATIONS                              *kcrew-presence*
+
+>lua
+    require("lualine").setup({
+      sections = { lualine_y = { require("kcrew").statusline } },
+    })
+<
+`require("kcrew").statusline()` returns for example `kcrew ● 1 busy ! 1 ? 1`,
+an empty string when everything is calm, and `kcrew ✗` when the gateway is
+down. `require("kcrew").title()` returns the name of the bot of the current
+chat, for a tab or window title.
+
+Notifications are shown for what waits for you: an approval, a question, a
+reply in a chat you are not looking at, a lasting loss of the live connection.
+The message of the bot is never put in a notification. `:Kcrew mute 30m`
+silences them, not the statusline.
+
+================================================================================
+12. HIGHLIGHTS                                              *kcrew-highlights*
+
+All groups are linked to groups of your colorscheme by default and can be
+overridden: `KcrewUser`, `KcrewBot`, `KcrewHeader`, `KcrewTool`,
+`KcrewToolDetail`, `KcrewNotice`, `KcrewError`, `KcrewCard`, `KcrewApproval`,
+`KcrewQuestion`, `KcrewActivity`, `KcrewBotIdle`, `KcrewBotBusy`,
+`KcrewBotApproval`, `KcrewBotQuestion`, `KcrewBotUnread`, `KcrewBotDim`.
+
+================================================================================
+13. HEALTH AND TROUBLESHOOTING                                  *kcrew-health*
+
+`:checkhealth kcrew` checks Neovim, snacks.nvim, honcho.nvim, `kirocrew`,
+`curl`, the gateway (reachable, version, token accepted) and the log path.
+
+  Offline: the gateway is unreachable. Start the Kiro Crew app (or let the
+  plugin do it), or check `gateway.port` / `KIROCREW_PORT`.
+  Read-only: the gateway version is not supported; reading works, nothing is
+  sent.
+  `kirocrew` not found: Neovim started from a launcher has a shorter `PATH`;
+  set `kirocrew_bin` to the full path.
+  Log: `:Kcrew log`. Tokens are never written to it, nor the content of your
+  messages (except at the `debug` level).
+
+================================================================================
+14. SECURITY                                                  *kcrew-security*
+
+  - The session token comes from `kirocrew token --bearer`, lives in memory
+    only and never appears in a process argument, a buffer name, a
+    notification or the log.
+  - The plugin talks to the loopback address only.
+  - What the gateway sends (bot answers, tool output, cards) is shown as text
+    and never evaluated; `gf` and the file actions never interpolate a path
+    into a command.
+  - Approvals, declines and decisions are always an explicit action of yours.
+
+vim:tw=78:ts=8:ft=help:norl:

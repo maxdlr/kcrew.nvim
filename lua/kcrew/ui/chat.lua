@@ -185,6 +185,7 @@ function M.render(buf)
 		now = os.time(),
 		approval = chat.approval,
 		question = chat.question,
+		cards = require("kcrew.core.cards").all(),
 	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
@@ -255,6 +256,17 @@ local function with_roster(cb)
 	end)
 end
 
+---@param chat KcrewChat
+---@return boolean
+local function has_cards(chat)
+	for _, message in ipairs(chat.messages) do
+		if message.role == "card" and message.card then
+			return true
+		end
+	end
+	return false
+end
+
 ---@param buf integer
 function M.reload(buf)
 	local view = view_of(buf)
@@ -281,6 +293,9 @@ function M.reload(buf)
 				M.render(buf)
 			end
 			chats.sync_pending(view.slug)
+			if has_cards(chat) then
+				require("kcrew.core.cards").refresh()
+			end
 		end)
 	end)
 end
@@ -566,6 +581,37 @@ local function has_references(lines, span)
 end
 
 ---@param message KcrewMessage?
+---@return KcrewCard? The card of the message when it still waits for a decision
+local function pending_card(message)
+	if not message or message.role ~= "card" or not message.card then
+		return nil
+	end
+	local card = require("kcrew.core.cards").get(message.card.id)
+	return card and card.status == "pending" and card or nil
+end
+
+---@param card KcrewCard?
+local function decline_card(card)
+	if not card then
+		return notify("Chat", "Put the cursor on a card that waits for a decision.", vim.log.levels.INFO)
+	end
+	require("honcho").menu("Decline this card?", {
+		{ label = "Keep it", desc = "nothing is changed", action = function() end },
+		{
+			label = "Decline",
+			desc = "the bot is told; nothing is applied",
+			action = function()
+				require("kcrew.core.cards").decline(card, function(ok, message)
+					if not ok then
+						notify("Chat", message or "the card was not declined", vim.log.levels.WARN)
+					end
+				end)
+			end,
+		},
+	})
+end
+
+---@param message KcrewMessage?
 ---@param chat KcrewChat
 ---@return "message"|"all"|nil
 local function fork_scope(message, chat)
@@ -608,6 +654,7 @@ local function menu(buf)
 		block = block ~= nil,
 		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
 		refs = has_references(lines, span),
+		card = pending_card(message) ~= nil,
 		conversation = chat.conversation == true,
 		fork = fork_scope(message, chat),
 		nav = menus.nav_context(slug, true),
@@ -656,6 +703,9 @@ local function menu(buf)
 		end,
 		fresh_start = function()
 			fresh_start(slug)
+		end,
+		decline_card = function()
+			decline_card(pending_card(message))
 		end,
 		inspect = function()
 			require("honcho").menu("Inspect · " .. bot_name(slug), require("kcrew.ui.inspect").menu_items(slug))
@@ -754,6 +804,9 @@ local function keymaps(buf)
 	map("go", function()
 		open_in_app(buf)
 	end, "open in the app")
+	map("gc", function()
+		decline_card(pending_card(select(2, message_at(buf))))
+	end, "decline the card under the cursor")
 	map("gQ", function()
 		references_to_quickfix(buf)
 	end, "file references to the quickfix list")
@@ -855,6 +908,12 @@ function M.attach(buf, slug)
 			local view = view_of(buf)
 			if updated == slug and view and view.rendered and vim.api.nvim_buf_is_valid(buf) then
 				paint_header(buf, view)
+			end
+		end),
+		bus.on("cards:updated", function()
+			local view = view_of(buf)
+			if view and view.rendered and vim.api.nvim_buf_is_valid(buf) and has_cards(chats.get(slug)) then
+				M.render(buf)
 			end
 		end),
 		bus.on("session:title", function(key)

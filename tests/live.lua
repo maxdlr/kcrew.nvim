@@ -186,6 +186,28 @@ if bots and #bots > 0 then
 	end
 end
 
+do
+	local done, list, err = false, nil, nil
+	require("kcrew.api.cards").pending(function(value, e)
+		done, list, err = true, value, e
+	end)
+	vim.wait(10000, function()
+		return done
+	end, 20)
+	if err or not list then
+		say("FAIL  cards: " .. (err and err.message or "no answer"))
+		failures = failures + 1
+	else
+		local pending = 0
+		for _, card in pairs(list) do
+			if card.status == "pending" then
+				pending = pending + 1
+			end
+		end
+		say(string.format("OK    cards: %d known, %d waiting for a decision", vim.tbl_count(list), pending))
+	end
+end
+
 local with_chat = bots and vim.tbl_filter(function(bot)
 	return bot.has_dm
 end, bots)[1]

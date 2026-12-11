@@ -1,0 +1,114 @@
+{
+  "cards": [
+    {
+      "id": "card_synthetic_0001",
+      "slot_key": "member-mate.memory-member-mate-00000000000000000000000000000065",
+      "kind": "crewmate.goal",
+      "revision": 1,
+      "status": "applied",
+      "reason": "Stated by the user in their own words.",
+      "editable": [
+        "long_term",
+        "heartbeat"
+      ],
+      "params": {
+        "member": "mate",
+        "long_term": "Keep the example project healthy."
+      },
+      "created_at": 1796990000.0,
+      "expires_at": 1797076400.0,
+      "error": null,
+      "result": {
+        "summary": "Goal set."
+      },
+      "progress": null,
+      "title": "Add a goal for “mate”",
+      "risk": "normal",
+      "widen": false,
+      "changes": [
+        {
+          "label": "Goal 1",
+          "number": 1,
+          "field": "goal",
+          "before": null,
+          "after": "Keep the example project healthy."
+        },
+        {
+          "label": "Heartbeat (each run uses credits)",
+          "field": "heartbeat_offer",
+          "after": true,
+          "interval": 60,
+          "per_day": 24
+        }
+      ],
+      "scope": {
+        "members": [
+          "mate"
+        ],
+        "count": 1,
+        "only_this_member": true
+      },
+      "undo_label": "undo",
+      "next_run_at": null,
+      "timezone": null,
+      "once": false,
+      "run_at_local": null,
+      "plan": {
+        "apply": [],
+        "undo": []
+      },
+      "undo_unavailable_reason": null
+    },
+    {
+      "id": "card_synthetic_0002",
+      "slot_key": "member-mate.memory-member-mate-00000000000000000000000000000065",
+      "kind": "crewmate.key_results",
+      "revision": 1,
+      "status": "pending",
+      "reason": "Each one is a command I can run and report as a number.",
+      "editable": [
+        "items"
+      ],
+      "params": {
+        "member": "mate",
+        "long_term": "Keep the example project healthy."
+      },
+      "created_at": 1796990300.0,
+      "expires_at": 1797073200.0,
+      "error": null,
+      "result": null,
+      "progress": null,
+      "title": "Set the milestones for “mate”",
+      "risk": "normal",
+      "widen": false,
+      "changes": [
+        {
+          "label": "Key results",
+          "field": "key_results",
+          "add": [
+            "Tests pass → 4 of 4",
+            "Startup time → < 150 ms"
+          ],
+          "remove": []
+        }
+      ],
+      "scope": {
+        "members": [
+          "mate"
+        ],
+        "count": 1,
+        "only_this_member": true
+      },
+      "undo_label": "undo",
+      "next_run_at": null,
+      "timezone": null,
+      "once": false,
+      "run_at_local": null,
+      "plan": {
+        "apply": [],
+        "undo": []
+      },
+      "undo_unavailable_reason": null
+    }
+  ]
+}
