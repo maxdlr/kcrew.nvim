@@ -30,7 +30,22 @@ describe("loading kcrew", function()
 	end)
 
 	it("starts no process and opens no socket", function()
-		for _, name in ipairs({ "kcrew", "kcrew.config", "kcrew.log", "kcrew.notify", "kcrew.compat", "kcrew.health" }) do
+		for _, name in ipairs({
+			"kcrew",
+			"kcrew.config",
+			"kcrew.log",
+			"kcrew.notify",
+			"kcrew.compat",
+			"kcrew.health",
+			"kcrew.gateway.errors",
+			"kcrew.gateway.endpoint",
+			"kcrew.gateway.http",
+			"kcrew.gateway.auth",
+			"kcrew.gateway.client",
+			"kcrew.api.instance",
+			"kcrew.core.bus",
+			"kcrew.core.connection",
+		}) do
 			require(name)
 		end
 		assert.are.same({}, calls)

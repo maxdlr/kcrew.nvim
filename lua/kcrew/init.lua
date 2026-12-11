@@ -14,7 +14,11 @@ function M.setup(opts)
 end
 
 function M.status()
-	notify("Status", "Not connected (the gateway connection arrives with KC-002).", vim.log.levels.INFO)
+	local connection = require("kcrew.core.connection")
+	connection.connect(function()
+		local text, level = connection.describe()
+		notify("Status", text, level)
+	end, { silent = true })
 end
 
 function M.log()

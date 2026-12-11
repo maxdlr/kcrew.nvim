@@ -16,11 +16,28 @@ local PATTERNS = {
 ---@type { level: KcrewLogLevel }
 local state = { level = "warn" }
 
+---@type string[]
+local secrets = {}
+
+---@param value string A live secret (token): masked everywhere from now on
+function M.add_secret(value)
+	if type(value) == "string" and #value >= 8 and not vim.tbl_contains(secrets, value) then
+		table.insert(secrets, value)
+	end
+end
+
+function M.clear_secrets()
+	secrets = {}
+end
+
 ---@param text string
 ---@return string
 function M.redact(text)
 	for _, rule in ipairs(PATTERNS) do
 		text = text:gsub(rule[1], rule[2])
+	end
+	for _, secret in ipairs(secrets) do
+		text = text:gsub(vim.pesc(secret), "<redacted>")
 	end
 	return text
 end

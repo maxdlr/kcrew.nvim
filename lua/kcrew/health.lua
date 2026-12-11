@@ -1,4 +1,5 @@
 local compat = require("kcrew.compat")
+local instance = require("kcrew.api.instance")
 
 local M = {}
 
@@ -15,6 +16,37 @@ M.exepath = vim.fn.exepath
 ---@return boolean
 M.has_module = function(name)
 	return (pcall(require, name))
+end
+
+---@generic T
+---@param start fun(cb: fun(value: T?, err: KcrewGatewayError?))
+---@param timeout_ms integer
+---@return T? value
+---@return KcrewGatewayError? err
+local function wait_for(start, timeout_ms)
+	local done, value, err = false, nil, nil
+	start(function(v, e)
+		done, value, err = true, v, e
+	end)
+	vim.wait(timeout_ms, function()
+		return done
+	end, 20)
+	if not done then
+		return nil, { code = "E_TIMEOUT", category = "Health", message = "no answer in time" }
+	end
+	return value, err
+end
+
+---@return KcrewInstance? instance
+---@return KcrewGatewayError? err
+M.probe = function()
+	return wait_for(instance.probe, 3500)
+end
+
+---@return boolean? ok
+---@return KcrewGatewayError? err
+M.verify = function()
+	return wait_for(instance.authenticate, 6000)
 end
 
 ---@param cmd string[]
@@ -65,7 +97,11 @@ local function check_kirocrew(items)
 	local bin = require("kcrew.config").get().kirocrew_bin
 	local path = M.exepath(bin)
 	if path == "" then
-		add(items, "error", string.format("`%s` not found in PATH; set `kirocrew_bin` in setup()", bin))
+		add(
+			items,
+			"error",
+			string.format("`%s` not found in PATH; set `kirocrew_bin` in setup() (needed to obtain the token)", bin)
+		)
 		return
 	end
 	local out = run({ path, "--version" })
@@ -73,14 +109,55 @@ local function check_kirocrew(items)
 		add(items, "error", string.format("`%s --version` failed", path))
 		return
 	end
-	local verdict = compat.classify(out)
-	local tested = table.concat(compat.TESTED.kirocrew, ", ")
+	add(
+		items,
+		"ok",
+		string.format("%s (the CLI is only used to obtain the token; the gateway version is checked below)", out)
+	)
+end
+
+---@param items KcrewHealthItem[]
+---@return boolean reachable
+local function check_gateway(items)
+	local address = instance.address()
+	local inst, err = M.probe()
+	if not inst then
+		local hint = err and err.code == "E_OFFLINE" and "start the Kiro Crew app, or set `gateway.port` / KIROCREW_PORT"
+			or (err and err.message or "no answer")
+		add(items, "warn", string.format("gateway not reachable at %s: %s", address, hint))
+		return false
+	end
+	local verdict = compat.classify(inst.version, "gateway")
+	local series = compat.series("gateway")
 	if verdict == "tested" then
-		add(items, "ok", string.format("%s (tested series: %s)", out, tested))
-	elseif verdict == "unknown" then
-		add(items, "warn", string.format("could not parse the version from %q", out))
+		add(items, "ok", string.format("gateway %s reachable at %s (tested series: %s)", inst.version, address, series))
+	elseif verdict == "newer" then
+		add(
+			items,
+			"warn",
+			string.format(
+				"gateway %s is newer than the tested series (%s): it should work, report any drift",
+				inst.version,
+				series
+			)
+		)
 	else
-		add(items, "warn", string.format("%s is %s than the tested series (%s)", out, verdict, tested))
+		add(
+			items,
+			"warn",
+			string.format("gateway %s is not supported (tested series: %s): read-only mode", inst.version, series)
+		)
+	end
+	return true
+end
+
+---@param items KcrewHealthItem[]
+local function check_token(items)
+	local ok, err = M.verify()
+	if ok then
+		add(items, "ok", "token obtained from the CLI and accepted by the gateway")
+	else
+		add(items, "error", "token check failed: " .. (err and err.message or "unknown error"))
 	end
 end
 
@@ -107,6 +184,9 @@ function M.collect()
 	check_dependencies(items)
 	check_kirocrew(items)
 	check_curl(items)
+	if check_gateway(items) then
+		check_token(items)
+	end
 	check_log(items)
 	return items
 end

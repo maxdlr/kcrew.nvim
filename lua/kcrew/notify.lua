@@ -1,3 +1,5 @@
+local log = require("kcrew.log")
+
 local M = {}
 
 ---@class KcrewError
@@ -9,7 +11,7 @@ local M = {}
 ---@param level integer vim.log.levels.*
 ---@param opts table? Extra vim.notify options, e.g. `id` to replace a previous toast
 function M.notify(category, message, level, opts)
-	vim.notify(message, level, vim.tbl_extend("force", opts or {}, { title = "Kcrew · " .. category }))
+	vim.notify(log.redact(message), level, vim.tbl_extend("force", opts or {}, { title = "Kcrew · " .. category }))
 end
 
 ---@param err KcrewError

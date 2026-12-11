@@ -1,9 +1,10 @@
 local M = {}
 
----@alias KcrewCompat "tested"|"newer"|"older"|"unknown"
+---@alias KcrewCompat "tested"|"newer"|"older"|"major"|"unknown"
+---@alias KcrewVersionKind "gateway"|"cli"
 
----@type { kirocrew: string[] }
-M.TESTED = { kirocrew = { "0.14" } }
+---@type { gateway: string[], cli: string[] }
+M.TESTED = { gateway = { "0.15" }, cli = { "0.14" } }
 
 ---@param text string?
 ---@return { major: integer, minor: integer, patch: integer }?
@@ -15,42 +16,39 @@ function M.parse(text)
 	return { major = tonumber(major), minor = tonumber(minor), patch = tonumber(patch) or 0 }
 end
 
----@param a { major: integer, minor: integer }
----@param b { major: integer, minor: integer }
----@return integer negative when a < b, 0 when equal, positive when a > b
-local function compare(a, b)
-	if a.major ~= b.major then
-		return a.major - b.major
-	end
-	return a.minor - b.minor
-end
-
----@param text string? Output of `kirocrew --version`
----@return KcrewCompat
-function M.classify(text)
+---@param text string? Version string, or the output of `--version`
+---@param kind KcrewVersionKind? Defaults to the gateway
+---@return KcrewCompat tested: a tested series · newer: same major, later minor · older: same major, earlier minor · major: another major version · unknown: unreadable
+function M.classify(text, kind)
 	local version = M.parse(text)
 	if not version then
 		return "unknown"
 	end
 	local lowest, highest
-	for _, tested in ipairs(M.TESTED.kirocrew) do
-		local parsed = M.parse(tested .. ".0")
+	for _, series in ipairs(M.TESTED[kind or "gateway"]) do
+		local parsed = M.parse(series .. ".0")
 		if parsed then
-			if compare(version, parsed) == 0 then
+			if parsed.major == version.major and parsed.minor == version.minor then
 				return "tested"
 			end
-			if not lowest or compare(parsed, lowest) < 0 then
+			if not lowest or parsed.minor < lowest.minor then
 				lowest = parsed
 			end
-			if not highest or compare(parsed, highest) > 0 then
+			if not highest or parsed.minor > highest.minor then
 				highest = parsed
 			end
 		end
 	end
-	if highest and compare(version, highest) > 0 then
-		return "newer"
+	if not highest or version.major ~= highest.major then
+		return "major"
 	end
-	return "older"
+	return version.minor > highest.minor and "newer" or "older"
+end
+
+---@param kind KcrewVersionKind?
+---@return string
+function M.series(kind)
+	return table.concat(M.TESTED[kind or "gateway"], ", ")
 end
 
 return M

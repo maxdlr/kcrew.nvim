@@ -1,13 +1,25 @@
 local helpers = require("tests.helpers")
+local support = require("tests.support")
 
 describe(":Kcrew", function()
-	local notified, restore
+	local notified, restore, instance, gateway
 
 	before_each(function()
 		helpers.unload({ "kcrew" })
 		vim.g.loaded_kcrew = nil
 		pcall(vim.api.nvim_del_user_command, "Kcrew")
 		vim.cmd("runtime plugin/kcrew.lua")
+		instance = require("kcrew.api.instance")
+		gateway = { version = "0.15.0" }
+		instance.probe = function(cb)
+			if gateway.offline then
+				return cb(nil, support.err("E_OFFLINE"))
+			end
+			cb({ version = gateway.version, edition = "oss", id = "gw" })
+		end
+		instance.authenticate = function(cb)
+			cb(true)
+		end
 		notified, restore = helpers.capture_notifications()
 	end)
 
@@ -15,16 +27,37 @@ describe(":Kcrew", function()
 		restore()
 	end)
 
-	it("defaults to the status subcommand", function()
+	local function wait_for_notification()
+		support.wait(function()
+			return #notified > 0
+		end)
+	end
+
+	it("defaults to the status subcommand and reports an offline gateway", function()
+		gateway.offline = true
 		vim.cmd("Kcrew")
+		wait_for_notification()
 		assert.are.equal(1, #notified)
-		assert.is_truthy(notified[1].message:find("Not connected", 1, true))
 		assert.are.equal("Kcrew · Status", notified[1].title)
+		assert.is_truthy(notified[1].message:find("Offline", 1, true))
+		assert.is_truthy(notified[1].message:find("127.0.0.1:5476", 1, true))
 	end)
 
-	it("runs a named subcommand", function()
+	it("reports the gateway version when it is online, in a single notification", function()
 		vim.cmd("Kcrew status")
-		assert.is_truthy(notified[1].message:find("Not connected", 1, true))
+		wait_for_notification()
+		assert.are.equal(1, #notified)
+		assert.are.equal("Kcrew · Status", notified[1].title)
+		assert.is_truthy(notified[1].message:find("Online · Kiro Crew 0.15.0 · port 5476", 1, true))
+		assert.are.equal(vim.log.levels.INFO, notified[1].level)
+	end)
+
+	it("warns in the status when the gateway is not supported", function()
+		gateway.version = "0.9.0"
+		vim.cmd("Kcrew status")
+		wait_for_notification()
+		assert.is_truthy(notified[1].message:find("Read-only", 1, true))
+		assert.are.equal(vim.log.levels.WARN, notified[1].level)
 	end)
 
 	it("reports an unknown subcommand and lists the available ones", function()

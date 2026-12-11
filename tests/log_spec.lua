@@ -92,6 +92,33 @@ describe("kcrew.log", function()
 		end)
 	end)
 
+	describe("registered secrets", function()
+		after_each(function()
+			log.clear_secrets()
+		end)
+
+		it("masks a registered value wherever it appears", function()
+			log.add_secret("opaque-token-value-123")
+			assert.are.equal("a <redacted> b", log.redact("a opaque-token-value-123 b"))
+		end)
+
+		it("handles values with pattern characters", function()
+			log.add_secret("a.b+c-d%e[1]")
+			assert.are.equal("<redacted>", log.redact("a.b+c-d%e[1]"))
+		end)
+
+		it("ignores values too short to be a secret", function()
+			log.add_secret("abc")
+			assert.are.equal("abc", log.redact("abc"))
+		end)
+
+		it("forgets everything on clear_secrets", function()
+			log.add_secret("opaque-token-value-123")
+			log.clear_secrets()
+			assert.are.equal("opaque-token-value-123", log.redact("opaque-token-value-123"))
+		end)
+	end)
+
 	it("redacts secrets in the file", function()
 		log.error("auth", "failed with Bearer SECRET")
 		assert.is_nil(read(path):find("SECRET", 1, true))
