@@ -53,7 +53,7 @@ describe("kcrew.ui.chat", function()
 		end
 		return vim.tbl_map(function(item)
 			return item.label
-		end, shown)
+		end, helpers.pickable(shown))
 	end
 
 	before_each(function()
@@ -158,7 +158,7 @@ describe("kcrew.ui.chat", function()
 				menu = function(_, items)
 					shown = vim.tbl_map(function(item)
 						return item.label
-					end, items)
+					end, helpers.pickable(items))
 				end,
 			}
 			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
@@ -832,6 +832,26 @@ describe("kcrew.ui.chat", function()
 			local buf = open()
 			assert.are.equal("|---|---|", vim.api.nvim_buf_get_lines(buf, 5, 6, false)[1])
 			assert.is_truthy(vim.tbl_contains(captures(buf, 1, 4), "markdown:markup.heading.1"))
+		end)
+	end)
+	describe("file references", function()
+		---@param buf integer
+		---@return table[] extmarks of the references: { row, col, details }
+		local function mentions(buf)
+			return vim.tbl_filter(function(mark)
+				return mark[4].hl_group == "KcrewFileRef"
+			end, vim.api.nvim_buf_get_extmarks(buf, ui.NAMESPACE, 0, -1, { details = true }))
+		end
+
+		it("highlights @path in the messages, and again after every re-render", function()
+			replies = { page({ "look at @lua/a.lua:3-9 please", "and `@b.lua` or @c.lua" }) }
+			local buf = open()
+			local first = mentions(buf)
+			assert.are.equal(2, #first)
+			assert.is_true(first[1][4].priority > 100)
+			ui.render(buf)
+			ui.render(buf)
+			assert.are.equal(2, #mentions(buf))
 		end)
 	end)
 end)

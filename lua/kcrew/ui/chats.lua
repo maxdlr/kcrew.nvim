@@ -1,5 +1,7 @@
 local format = require("kcrew.ui.format")
 local highlights = require("kcrew.ui.highlights")
+local icons = require("kcrew.ui.icons")
+local preview = require("kcrew.ui.preview")
 local notify = require("kcrew.notify").notify
 local sessions = require("kcrew.core.sessions")
 
@@ -38,22 +40,46 @@ function M.format(item)
 	return {
 		{ session.unread and "● " or "  ", "KcrewBotUnread" },
 		{ format.pad(format.truncate(session.title, TITLE_WIDTH), TITLE_WIDTH) .. "  ", "SnacksPickerLabel" },
-		{ format.pad(session.state, STATE_WIDTH) .. "  ", highlights.for_state(session.state) },
+		{
+			icons.get(session.state) .. " " .. format.pad(session.state, STATE_WIDTH) .. "  ",
+			highlights.for_state(session.state),
+		},
 		{ format.pad(format.truncate(session.agent, AGENT_WIDTH), AGENT_WIDTH) .. "  ", "KcrewBotDim" },
 		{ format.pad(format.truncate(session.model, MODEL_WIDTH), MODEL_WIDTH) .. "  ", "KcrewBotDim" },
 		{ format.ago(M.now(), session.last_active), "KcrewBotDim" },
 	}
 end
 
+---@param item KcrewSessionItem
+---@return KcrewPreview What is already in memory about the conversation: no request to the gateway
+function M.preview(item)
+	local session = item.session
+	local head = {
+		string.format(
+			"%s %s · %s",
+			icons.get(session.state),
+			session.state,
+			session.agent ~= "" and session.agent or "default agent"
+		),
+	}
+	if session.model ~= "" then
+		table.insert(head, session.model)
+	end
+	return preview.build(session.key, session.title, head, session.last_message, M.now())
+end
+
 function M.picker()
 	local ui = require("kcrew.ui.sessions")
 	require("snacks").picker({
 		title = "Kcrew · Chats",
-		layout = { preset = "select", layout = { width = 0.7, min_width = 100, max_width = 140 } },
+		layout = preview.layout(),
 		finder = function()
 			return M.to_items(sessions.ordered())
 		end,
 		format = M.format,
+		preview = function(ctx)
+			preview.show(ctx, M.preview(ctx.item))
+		end,
 		confirm = function(picker, item)
 			picker:close()
 			if item then

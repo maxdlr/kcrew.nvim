@@ -1,6 +1,8 @@
 local bots = require("kcrew.core.bots")
 local format = require("kcrew.ui.format")
 local highlights = require("kcrew.ui.highlights")
+local icons = require("kcrew.ui.icons")
+local preview = require("kcrew.ui.preview")
 local notify = require("kcrew.notify").notify
 
 local M = {}
@@ -48,7 +50,10 @@ function M.format(item)
 	return {
 		{ item.current and "▶ " or (bot.unread and "● " or "  "), "KcrewBotUnread" },
 		{ format.pad(format.truncate(bot.display, item.name_width), item.name_width) .. "  ", name_group },
-		{ format.pad(bot.state, STATE_WIDTH) .. "  ", highlights.for_state(bot.state) },
+		{
+			icons.get(bot.state) .. " " .. format.pad(bot.state, STATE_WIDTH) .. "  ",
+			highlights.for_state(bot.state),
+		},
 		{
 			format.pad(format.truncate(bot.last_message, MESSAGE_WIDTH), MESSAGE_WIDTH) .. "  ",
 			bot.has_dm and "" or "KcrewBotDim",
@@ -56,6 +61,18 @@ function M.format(item)
 		{ format.pad(format.truncate(bot.model, MODEL_WIDTH), MODEL_WIDTH) .. "  ", "KcrewBotDim" },
 		{ format.ago(M.now(), bot.last_active), "KcrewBotDim" },
 	}
+end
+
+---@param item KcrewBotItem
+---@return KcrewPreview What is already in memory about the bot: no request to the gateway
+function M.preview(item)
+	local bot = item.bot
+	local head =
+		{ string.format("%s %s · %s", icons.get(bot.state), bot.state, bot.model ~= "" and bot.model or "no model") }
+	if bot.description ~= "" then
+		table.insert(head, format.truncate(bot.description, 200))
+	end
+	return preview.build(bot.slug, bot.display, head, bot.has_dm and bot.last_message or nil, M.now())
 end
 
 ---@return KcrewBotItem[]
@@ -66,9 +83,12 @@ end
 function M.picker()
 	require("snacks").picker({
 		title = "Kcrew · Bots",
-		layout = { preset = "select", layout = { width = 0.7, min_width = 100, max_width = 140 } },
+		layout = preview.layout(),
 		finder = current_items,
 		format = M.format,
+		preview = function(ctx)
+			preview.show(ctx, M.preview(ctx.item))
+		end,
 		confirm = function(picker, item)
 			picker:close()
 			if item then

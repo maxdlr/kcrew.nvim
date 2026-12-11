@@ -9,6 +9,12 @@ local render = require("kcrew.ui.render")
 
 local M = {}
 
+---@param name string
+---@return string
+local function icon(name)
+	return require("kcrew.ui.icons").get(name)
+end
+
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat")
 M.HEADER_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_header")
 M.SCHEME = "kcrew://bot/"
@@ -228,6 +234,7 @@ function M.render(buf)
 		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
 			end_col = mark.end_col,
 			hl_group = mark.group,
+			priority = mark.priority,
 		})
 	end
 	paint_header(buf, view)
@@ -438,8 +445,8 @@ function M.stop(slug)
 	end
 	if chats.busy(slug) and chats.tool_running(chats.get(slug)) then
 		require("honcho").menu("Stop the turn?", {
-			{ label = "Stop now", desc = "a tool call is still running", action = go },
-			{ label = "Keep running", action = function() end },
+			{ label = "Stop now", desc = "a tool call is still running", icon = icon("stop"), color = "danger", action = go },
+			{ label = "Keep running", icon = icon("keep"), action = function() end },
 		})
 	else
 		go()
@@ -452,6 +459,8 @@ local function fresh_start(slug)
 		{
 			label = "Clear the context",
 			desc = "the bot forgets this conversation; the transcript stays",
+			icon = icon("fresh"),
+			color = "warning",
 			action = function()
 				chats.fresh_start(slug, function(ok, message)
 					if not ok or message then
@@ -460,7 +469,7 @@ local function fresh_start(slug)
 				end)
 			end,
 		},
-		{ label = "Cancel", action = function() end },
+		{ label = "Cancel", icon = icon("cancel"), action = function() end },
 	})
 end
 
@@ -489,6 +498,8 @@ local function approve(slug)
 		{
 			label = "Refuse",
 			desc = "safe choice",
+			icon = icon("refuse"),
+			color = "success",
 			action = function()
 				decide(slug, "rejected", request_id)
 			end,
@@ -496,11 +507,13 @@ local function approve(slug)
 		{
 			label = "Approve anyway",
 			desc = chat.approval.tool,
+			icon = icon("approve"),
+			color = "danger",
 			action = function()
 				decide(slug, "approved", request_id)
 			end,
 		},
-		{ label = "Decide later", action = function() end },
+		{ label = "Decide later", icon = icon("cancel"), action = function() end },
 	})
 end
 
@@ -514,10 +527,12 @@ local function always_allow(slug)
 		return notify("Chat", "This looks destructive: it can be approved once (ga), never for good.", vim.log.levels.WARN)
 	end
 	require("honcho").menu("Always allow this command?", {
-		{ label = "Cancel", desc = "nothing is changed", action = function() end },
+		{ label = "Cancel", desc = "nothing is changed", icon = icon("cancel"), action = function() end },
 		{
 			label = "Always allow",
 			desc = approval.tool,
+			icon = icon("always"),
+			color = "warning",
 			action = function()
 				decide(slug, "trust_command", approval.request_id)
 			end,
@@ -549,6 +564,7 @@ local function answer(slug)
 			table.insert(menu, {
 				label = option.label,
 				desc = option.description,
+				icon = icon("answer"),
 				action = function()
 					answers[item.question] = option.label
 					ask(position + 1)
@@ -558,6 +574,7 @@ local function answer(slug)
 		table.insert(menu, {
 			label = "Other…",
 			desc = "type your own answer",
+			icon = icon("other"),
 			action = function()
 				vim.ui.input({ prompt = item.question .. " " }, function(text)
 					if text and vim.trim(text) ~= "" then
@@ -614,10 +631,12 @@ local function decline_card(card)
 		return notify("Chat", "Put the cursor on a card that waits for a decision.", vim.log.levels.INFO)
 	end
 	require("honcho").menu("Decline this card?", {
-		{ label = "Keep it", desc = "nothing is changed", action = function() end },
+		{ label = "Keep it", desc = "nothing is changed", icon = icon("keep"), action = function() end },
 		{
 			label = "Decline",
 			desc = "the bot is told; nothing is applied",
+			icon = icon("decline"),
+			color = "danger",
 			action = function()
 				require("kcrew.core.cards").decline(card, function(ok, message)
 					if not ok then

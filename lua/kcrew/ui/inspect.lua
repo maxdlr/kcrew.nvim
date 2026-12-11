@@ -288,6 +288,7 @@ function M.menu_items(slug)
 		table.insert(items, {
 			label = TITLES[kind],
 			desc = descriptions[kind],
+			icon = require("kcrew.ui.icons").get("inspect"),
 			action = function()
 				M.open(slug, kind)
 			end,

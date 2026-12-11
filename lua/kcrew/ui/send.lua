@@ -98,7 +98,7 @@ function M.run(kind, slug, range)
 		vim.ui.select(list, {
 			prompt = "Send to which bot?",
 			format_item = function(bot)
-				return bot.display
+				return require("kcrew.ui.icons").get("bots") .. "  " .. bot.display
 			end,
 		}, function(bot)
 			if bot then

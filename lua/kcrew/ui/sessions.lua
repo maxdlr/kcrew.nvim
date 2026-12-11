@@ -1,4 +1,5 @@
 local chats = require("kcrew.core.chats")
+local icons = require("kcrew.ui.icons")
 local notify = require("kcrew.notify").notify
 local sessions = require("kcrew.core.sessions")
 local sessions_api = require("kcrew.api.sessions")
@@ -43,15 +44,20 @@ function M.agent_items(agents)
 		{
 			label = "Default agent",
 			desc = "what the gateway picks",
+			icon = icons.get("agent"),
 			action = function()
 				M.ask_title(nil)
 			end,
 		},
 	}
+	if #agents > 0 then
+		table.insert(items, require("kcrew.ui.menus").separator())
+	end
 	for _, agent in ipairs(agents) do
 		table.insert(items, {
 			label = agent.display,
 			desc = agent.description ~= "" and agent.description or agent.kind,
+			icon = icons.get(agent.kind == "member" and "bots" or "agent"),
 			action = function()
 				M.ask_title(agent)
 			end,
@@ -101,6 +107,8 @@ function M.model_items(models, current, pick)
 		table.insert(items, {
 			label = model.display,
 			desc = model.name == current and "current" or model.description,
+			icon = icons.get(model.name == current and "keep" or "model"),
+			color = model.name == current and "accent" or nil,
 			action = function()
 				pick(model)
 			end,
@@ -156,10 +164,12 @@ function M.close(key)
 		local detail = workers > 0 and string.format("%d running worker(s) will be closed too", workers)
 			or "the history is kept"
 		require("honcho").menu("Close this conversation?", {
-			{ label = "Cancel", desc = "nothing is closed", action = function() end },
+			{ label = "Cancel", desc = "nothing is closed", icon = icons.get("cancel"), action = function() end },
 			{
 				label = "Close the conversation",
 				desc = detail,
+				icon = icons.get("close"),
+				color = "danger",
 				action = function()
 					sessions.close(key, function(ok, close_message)
 						if failed(close_message) or not ok then
@@ -190,12 +200,16 @@ function M.menu_items(session)
 		{
 			label = "Open",
 			desc = session.title,
+			icon = icons.get("chat"),
+			color = "accent",
 			action = function()
 				M.open(key)
 			end,
 		},
+		require("kcrew.ui.menus").separator(),
 		{
 			label = "Rename",
+			icon = icons.get("rename"),
 			action = function()
 				M.rename(key)
 			end,
@@ -203,6 +217,7 @@ function M.menu_items(session)
 		{
 			label = "Change the model",
 			desc = session.model ~= "" and session.model or nil,
+			icon = icons.get("model"),
 			action = function()
 				M.choose_model(key)
 			end,
@@ -210,13 +225,17 @@ function M.menu_items(session)
 		{
 			label = "Fork the conversation",
 			desc = "a copy to explore from",
+			icon = icons.get("fork"),
 			action = function()
 				M.fork(key, nil)
 			end,
 		},
+		require("kcrew.ui.menus").separator(),
 		{
 			label = "Close",
 			desc = "asks for confirmation",
+			icon = icons.get("close"),
+			color = "danger",
 			action = function()
 				M.close(key)
 			end,

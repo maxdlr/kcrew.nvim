@@ -1,7 +1,46 @@
 local bots = require("kcrew.core.bots")
+local icons = require("kcrew.ui.icons")
 local notify = require("kcrew.notify").notify
 
 local M = {}
+
+---@param label string
+---@param desc string?
+---@param action fun()
+---@param icon string? Name of a glyph of `kcrew.ui.icons`
+---@return table
+local function entry(label, desc, action, icon)
+	return {
+		label = label,
+		desc = desc,
+		action = action,
+		icon = icon and icons.get(icon) or nil,
+		color = icon and icons.color(icon) or nil,
+	}
+end
+
+M.entry = entry
+
+---@return table A row that only draws a line between two groups
+function M.separator()
+	return require("honcho.menu").separator()
+end
+
+---Joins groups of items, one separator between two groups that are not empty.
+---@param groups table[][]
+---@return table[]
+function M.join(groups)
+	local items = {}
+	for _, group in ipairs(groups) do
+		if #group > 0 then
+			if #items > 0 then
+				table.insert(items, M.separator())
+			end
+			vim.list_extend(items, group)
+		end
+	end
+	return items
+end
 
 ---@param slug string
 function M.copy_slug(slug)
@@ -13,33 +52,25 @@ end
 ---@param bot KcrewBot
 ---@return table[] items honcho menu items
 function M.items(bot)
-	return {
+	return M.join({
 		{
-			label = "Open in the app",
-			desc = "opens the bot in the app",
-			action = function()
+			entry("Open in the app", "opens the bot in the app", function()
 				bots.open_in_app(bot, function(_, message)
 					if message then
 						notify("Bots", message, vim.log.levels.WARN)
 					end
 				end)
-			end,
-		},
-		{
-			label = "Inspect the bot",
-			desc = "briefing, rules, goals, activity",
-			action = function()
+			end, "app"),
+			entry("Inspect the bot", "briefing, rules, goals, activity", function()
 				require("honcho").menu("Inspect · " .. bot.display, require("kcrew.ui.inspect").menu_items(bot.slug))
-			end,
+			end, "inspect"),
 		},
 		{
-			label = "Copy the slug",
-			desc = bot.slug,
-			action = function()
+			entry("Copy the slug", bot.slug, function()
 				M.copy_slug(bot.slug)
-			end,
+			end, "slug"),
 		},
-	}
+	})
 end
 
 ---@param bot KcrewBot
@@ -52,14 +83,6 @@ end
 ---@field bots integer Number of bots
 ---@field waiting KcrewBot? Next bot, other than the current one, that waits for the user
 ---@field muted boolean Notifications are muted by a duration
-
----@param label string
----@param desc string?
----@param action fun()
----@return table
-local function entry(label, desc, action)
-	return { label = label, desc = desc, action = action }
-end
 
 ---@param command string Subcommand of `:Kcrew`, run through the public API
 ---@param arg string?
@@ -76,16 +99,16 @@ end
 function M.navigation(ctx)
 	local items = {}
 	if ctx.waiting then
-		table.insert(items, entry("Next bot waiting for me", ctx.waiting.display, run("attention")))
+		table.insert(items, entry("Next bot waiting for me", ctx.waiting.display, run("attention"), "attention"))
 	end
 	if ctx.cycle and ctx.bots > 1 then
-		table.insert(items, entry("Next bot", nil, run("next")))
-		table.insert(items, entry("Previous bot", nil, run("prev")))
+		table.insert(items, entry("Next bot", "]b", run("next"), "next"))
+		table.insert(items, entry("Previous bot", "[b", run("prev"), "prev"))
 	end
 	if ctx.muted then
-		table.insert(items, entry("Unmute notifications", nil, run("mute", "off")))
+		table.insert(items, entry("Unmute notifications", nil, run("mute", "off"), "unmute"))
 	else
-		table.insert(items, entry("Mute notifications", "30 minutes", run("mute", "30m")))
+		table.insert(items, entry("Mute notifications", "30 minutes", run("mute", "30m"), "mute"))
 	end
 	return items
 end
@@ -142,71 +165,73 @@ end
 ---@field model fun()
 ---@field close fun()
 
----Items of the chat menu, most useful first: what waits for the user, then what is under the cursor, then the rest.
+---Items of the chat menu, in groups: what waits for the user, then what is under the cursor, then the
+---conversation, the navigation and the bot.
 ---@param ctx KcrewChatMenuContext
 ---@param act KcrewChatActions
 ---@return table[]
 function M.chat_items(ctx, act)
-	local items = {}
-	local function add(label, desc, action)
-		table.insert(items, entry(label, desc, action))
+	local waiting, cursor, conversation, bot = {}, {}, {}, {}
+	local function add(group, label, desc, action, icon)
+		table.insert(group, entry(label, desc, action, icon))
 	end
 	if ctx.approval then
-		add("Approve the tool call", nil, act.approve)
-		add("Refuse the tool call", nil, act.refuse)
+		add(waiting, "Approve the tool call", "ga", act.approve, "approve")
+		add(waiting, "Refuse the tool call", "gd", act.refuse, "refuse")
 		if not ctx.destructive then
-			add("Always allow this command", "asks for confirmation", act.always)
+			add(waiting, "Always allow this command", "gA · asks for confirmation", act.always, "always")
 		end
 	end
 	if ctx.question then
-		add("Answer the question", nil, act.answer)
-		add("Dismiss the question", nil, act.dismiss)
-	end
-	if ctx.tool then
-		add("Show details", "input and output of the tool call", act.tool_detail)
-		add("Open in the app", "opens the chat in the app", act.open_in_app)
+		add(waiting, "Answer the question", "gq", act.answer, "answer")
+		add(waiting, "Dismiss the question", "gx", act.dismiss, "dismiss")
 	end
 	if ctx.card then
-		add("Decline the card", "the bot is told; nothing is applied", act.decline_card)
-	end
-	if ctx.ref then
-		add("Open the file reference", nil, act.open_ref)
-	end
-	if ctx.block then
-		add("Copy the code block", nil, act.copy_block)
-		add("Open the code block in a scratch buffer", nil, act.scratch)
+		add(waiting, "Decline the card", "gc · the bot is told; nothing is applied", act.decline_card, "decline")
 	end
 	if ctx.busy then
-		add("Stop the turn", nil, act.stop)
+		add(waiting, "Stop the turn", "<C-c>", act.stop, "stop")
+	end
+	if ctx.tool then
+		add(cursor, "Show details", "input and output of the tool call", act.tool_detail, "details")
+		add(cursor, "Open in the app", "go · opens the chat in the app", act.open_in_app, "app")
+	end
+	if ctx.ref then
+		add(cursor, "Open the file reference", "gf", act.open_ref, "ref")
+	end
+	if ctx.block then
+		add(cursor, "Copy the code block", nil, act.copy_block, "copy")
+		add(cursor, "Open the code block in a scratch buffer", nil, act.scratch, "scratch")
 	end
 	if ctx.message then
-		add("Copy the message", ctx.message, act.copy_message)
+		add(cursor, "Copy the message", ctx.message, act.copy_message, "copy")
 	end
 	if ctx.refs then
-		add("List the file references (quickfix)", nil, act.list_refs)
+		add(cursor, "List the file references (quickfix)", "gQ", act.list_refs, "refs")
 	end
-	add("Write a message", nil, act.write)
+	add(conversation, "Write a message", "i", act.write, "write")
 	if ctx.fork then
 		add(
+			conversation,
 			ctx.fork == "message" and "Fork from this message" or "Fork the conversation",
 			"a copy to explore from",
-			act.fork
+			act.fork,
+			"fork"
 		)
 	end
-	add("Search the history", nil, act.search)
-	vim.list_extend(items, M.navigation(ctx.nav))
+	add(conversation, "Search the history", nil, act.search, "search")
 	if ctx.conversation then
-		add("Rename", nil, act.rename)
-		add("Change the model", nil, act.model)
-		add("Close the conversation", "asks for confirmation", act.close)
+		add(bot, "Rename", nil, act.rename, "rename")
+		add(bot, "Change the model", nil, act.model, "model")
+		add(bot, "Close the conversation", "asks for confirmation", act.close, "close")
 	else
-		add("Inspect this bot", "briefing, rules, goals, activity", act.inspect)
+		add(bot, "Inspect this bot", "briefing, rules, goals, activity", act.inspect, "inspect")
 		if not ctx.tool then
-			add("Open in the app", "opens the bot in the app", act.open_in_app)
+			add(bot, "Open in the app", "go · opens the bot in the app", act.open_in_app, "app")
 		end
-		add("Start from a clean context", "asks for confirmation", act.fresh_start)
+		add(bot, "Start from a clean context", "asks for confirmation", act.fresh_start, "fresh")
 	end
-	return items
+	return M.join({ waiting, cursor, conversation, M.navigation(ctx.nav), bot })
 end
 
 ---@class KcrewLauncherContext
@@ -216,45 +241,45 @@ end
 ---@field file boolean The current buffer is a file that can be sent
 ---@field diagnostics boolean The current buffer has diagnostics
 
----Items of the general menu (`:Kcrew`): what the user is most likely to want first.
+---Items of the general menu (`:Kcrew`): attention and chats, then writing, then the reads, then the upkeep.
 ---@param ctx KcrewLauncherContext
 ---@return table[]
 function M.launcher_items(ctx)
-	local items = {}
-	local function add(label, desc, action)
-		table.insert(items, entry(label, desc, action))
-	end
+	local chat, write, reads, upkeep = {}, {}, {}, {}
 	local navigation = M.navigation(ctx.nav)
 	if ctx.nav.waiting then
-		table.insert(items, table.remove(navigation, 1))
+		table.insert(chat, table.remove(navigation, 1))
 	end
 	if ctx.bot then
-		add("Chat", ctx.bot.display, run("chat"))
+		table.insert(chat, entry("Chat", ctx.bot.display, run("chat"), "chat"))
 	end
-	add("Bots", "picker", run("bots"))
-	add("Chats", "conversations", run("chats"))
+	table.insert(chat, entry("Bots", "picker", run("bots"), "bots"))
+	table.insert(chat, entry("Chats", "conversations", run("chats"), "chats"))
 	if ctx.closed then
-		add("Reopen the last closed chat", nil, run("resume"))
+		table.insert(chat, entry("Reopen the last closed chat", nil, run("resume"), "reopen"))
 	end
 	if ctx.bot then
-		add("Write a message", ctx.bot.display, run("input"))
+		table.insert(write, entry("Write a message", ctx.bot.display, run("input"), "write"))
 	end
 	if ctx.file then
-		add("Send this file path to a bot", nil, run("send", "file"))
+		table.insert(write, entry("Send this file path to a bot", nil, run("send", "file"), "file"))
 	end
 	if ctx.diagnostics then
-		add("Send the diagnostics to a bot", nil, run("send", "diagnostics"))
+		table.insert(write, entry("Send the diagnostics to a bot", nil, run("send", "diagnostics"), "diagnostics"))
 	end
-	vim.list_extend(items, navigation)
-	add("Usage", "credits spent", run("usage"))
-	add("Lessons", "read-only", run("lessons"))
-	add("Scheduled jobs", "read-only", run("crons"))
-	add("Status", nil, run("status"))
-	add("Log", nil, run("log"))
-	add("Health", ":checkhealth kcrew", function()
-		vim.cmd("checkhealth kcrew")
-	end)
-	return items
+	table.insert(reads, entry("Usage", "credits spent", run("usage"), "usage"))
+	table.insert(reads, entry("Lessons", "read-only", run("lessons"), "lessons"))
+	table.insert(reads, entry("Scheduled jobs", "read-only", run("crons"), "crons"))
+	table.insert(upkeep, entry("Status", nil, run("status"), "status"))
+	table.insert(upkeep, entry("Log", nil, run("log"), "log"))
+	table.insert(
+		upkeep,
+		entry("Health", ":checkhealth kcrew", function()
+			vim.cmd("checkhealth kcrew")
+		end, "health")
+	)
+	vim.list_extend(navigation, upkeep)
+	return M.join({ chat, write, reads, navigation })
 end
 
 ---@return KcrewLauncherContext

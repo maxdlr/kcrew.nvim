@@ -14,7 +14,7 @@ describe("kcrew.ui.menus", function()
 	local function labels(items)
 		return vim.tbl_map(function(item)
 			return item.label
-		end, items)
+		end, helpers.pickable(items))
 	end
 
 	local function noop() end

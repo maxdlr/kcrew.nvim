@@ -1,5 +1,6 @@
 local format = require("kcrew.ui.format")
 local markdown = require("kcrew.ui.markdown")
+local refs = require("kcrew.ui.refs")
 
 local M = {}
 
@@ -11,6 +12,7 @@ local UNKNOWN_WIDTH = 80
 ---@field col integer 0-based
 ---@field end_col integer
 ---@field group string
+---@field priority integer?
 
 ---@class KcrewSpan
 ---@field id string
@@ -115,6 +117,23 @@ local function push(builder, line, group)
 	return lnum
 end
 
+---Above the treesitter highlights of the markdown answers.
+local MENTION_PRIORITY = 200
+
+---@param builder KcrewBuilder
+---@param lnum integer
+local function mark_mentions(builder, lnum)
+	for _, mention in ipairs(refs.mentions(builder.lines[lnum])) do
+		table.insert(builder.marks, {
+			lnum = lnum,
+			col = mention.col,
+			end_col = mention.end_col,
+			group = "KcrewFileRef",
+			priority = MENTION_PRIORITY,
+		})
+	end
+end
+
 ---A tool call is one line: its title and whether it is done. The input and output are read in the detail window.
 ---@param builder KcrewBuilder
 ---@param tool KcrewToolCall
@@ -204,7 +223,8 @@ local function push_message(message, opts, now, builder)
 		end
 		local first = #builder.lines + 1
 		for _, line in ipairs(body) do
-			push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+			local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+			mark_mentions(builder, lnum)
 		end
 		if markdown_body then
 			table.insert(builder.markdown, { first = first, last = #builder.lines })

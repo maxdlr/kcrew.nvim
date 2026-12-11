@@ -30,6 +30,33 @@ function M.extract(line)
 	return refs
 end
 
+---@class KcrewMention
+---@field col integer 0-based start of the `@`
+---@field end_col integer 0-based end, excluded
+
+---`@path` and `@path:12-30` written by the user or a bot: the `@` starts the line or follows a space, as for the completion.
+---@param line string
+---@return KcrewMention[]
+function M.mentions(line)
+	local found = {}
+	local position = 1
+	while true do
+		local start, finish = line:find("@[^%s]+", position)
+		if not start then
+			break
+		end
+		position = finish + 1
+		local previous = line:sub(start - 1, start - 1)
+		if start == 1 or previous:match("%s") then
+			local token = line:sub(start, finish):gsub("[%.,;:!?%)%]}'\"`]+$", "")
+			if #token > 1 then
+				table.insert(found, { col = start - 1, end_col = start - 1 + #token })
+			end
+		end
+	end
+	return found
+end
+
 ---@param line string
 ---@param col integer 1-based cursor column
 ---@return KcrewRef?

@@ -62,7 +62,12 @@ configures any other AI tool.
         relativenumber = true,
         signs = true,
       },
-      input = { window_keys = true, image_dir = nil, image_max_age_hours = 24 },
+      input = {
+        window_keys = true,
+        image_dir = nil,
+        image_max_age_hours = 24,
+        max_height = 15,
+      },
       approval = { confirm = { "%f[%w]rm%s", "git%s+push" --[[ ... ]] } },
       send = {
         deny = { ".env", ".env.*", "*.pem", "*.key" --[[ ... ]] },
@@ -70,7 +75,7 @@ configures any other AI tool.
       },
       notify = { reply = true, approval = true, question = true, mute = false },
       menu = { border_color = "#A1C7FF" },
-      style = { icons = "nerd" },
+      style = { icons = "nerd", glyphs = {} },
       log = { level = "warn" },
     })
 <
@@ -110,6 +115,10 @@ raises.
                              (default: `kcrew-images` in the OS temp folder).
 `input.image_max_age_hours`  Pasted images older than this are deleted (default
                              `24`, 1 to 720). See |kcrew-paste|.
+`input.max_height`           The message box grows with the lines of the text
+                             (wrapped lines count) up to this many lines, at
+                             most 60% of the editor, and goes back to its
+                             normal height (6) after a send (default `15`).
 `approval.confirm`           Lua patterns: a tool call that matches asks for a
                              second confirmation before it is approved.
 `send.deny`                  Globs on file and folder names that are never sent
@@ -121,7 +130,11 @@ raises.
                              `{selection}`, `{diagnostics}`, `{branch}`.
 `notify.*`                   Which events show a notification, and `mute`.
 `menu.border_color`          Border of the menus.
-`style.icons`                `nerd` or `ascii`.
+`style.icons`                `nerd` or `ascii`: glyphs of the menus, the
+                             pickers and the spinner.
+`style.glyphs`               Table that replaces single glyphs by name, for
+                             example `{ chat = "C" }`. The names are the keys
+                             of `NERD` in `lua/kcrew/ui/icons.lua`.
 `log.level`                  `error`, `warn`, `info` or `debug`.
 
 ================================================================================
@@ -197,6 +210,12 @@ General menu (`:Kcrew`), in this order: the next bot that waits for you, Chat
 Write a message, Send this file path / Send the diagnostics (when the buffer
 has a file / diagnostics), Mute / Unmute, Usage, Lessons, Scheduled
 jobs, Status, Log, Health.
+
+Every item has an icon (|kcrew-highlights| for colors: destructive items are
+red, the others follow the palette of honcho.nvim) and the groups are
+separated by a line. In the general menu the groups are: attention, chat, bots
+and chats | write and send | usage, lessons, jobs | navigation, mute, status,
+log, health. A description may give the key of the action, such as `ga`.
 
 Chat menu (<CR> in a chat), in this order:
 
@@ -370,6 +389,15 @@ overridden: `KcrewUser`, `KcrewBot`, `KcrewHeader`, `KcrewTool`,
 `KcrewQuestion`, `KcrewActivity`, `KcrewRunning` (spinner and count of the
 running work), `KcrewBotIdle`, `KcrewBotBusy`,
 `KcrewBotApproval`, `KcrewBotQuestion`, `KcrewBotUnread`, `KcrewBotDim`.
+
+`KcrewFileRef` (default link to `Directory`) colors the `@path` and
+`@path:12-30` references, in the message box and in the messages of a chat.
+The `@` must start the line or follow a space, as for the completion.
+
+The bots and chats pickers show a preview of the item under the cursor: its
+state and the last messages of the chat when it was already read in this
+session, else the last message the gateway listed. Opening a preview never
+asks the gateway for anything.
 
 ================================================================================
 13. HEALTH AND TROUBLESHOOTING                                  *kcrew-health*

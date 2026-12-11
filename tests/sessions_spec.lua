@@ -237,7 +237,7 @@ describe("kcrew.ui.sessions", function()
 		items_of = function(items)
 			return vim.tbl_map(function(item)
 				return item.label
-			end, items)
+			end, require("tests.helpers").pickable(items))
 		end
 	end)
 

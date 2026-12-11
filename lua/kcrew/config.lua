@@ -17,6 +17,7 @@ local notify = require("kcrew.notify").notify
 ---@field window_keys boolean Ctrl-h/j/k/l move between windows in the message box (Ctrl-j then no longer makes a new line)
 ---@field image_dir string? Folder of the images pasted in the message box (default: `kcrew-images` in the OS temp folder)
 ---@field image_max_age_hours integer Pasted images older than this are deleted
+---@field max_height integer The message box grows with the text up to this many lines, and goes back to its normal height after a send
 
 ---@class KcrewAppConfig
 ---@field autostart boolean Start the Kiro Crew app when a command needs the gateway and it is not running
@@ -36,7 +37,8 @@ local notify = require("kcrew.notify").notify
 ---@field mute boolean
 
 ---@class KcrewStyleConfig
----@field icons "nerd"|"ascii"
+---@field icons "nerd"|"ascii" Glyph set: Nerd Font symbols or plain ASCII
+---@field glyphs table<string, string> Replaces single glyphs of the menus and pickers by name (see `kcrew.ui.icons`)
 
 ---@class KcrewConfig
 ---@field kirocrew_bin string
@@ -72,7 +74,7 @@ local defaults = {
 		relativenumber = true,
 		signs = true,
 	},
-	input = { window_keys = true, image_dir = nil, image_max_age_hours = 24 },
+	input = { window_keys = true, image_dir = nil, image_max_age_hours = 24, max_height = 15 },
 	app = { autostart = true, start_timeout_ms = 30000 },
 	approval = {
 		confirm = {
@@ -110,7 +112,7 @@ local defaults = {
 	},
 	notify = { reply = true, approval = true, question = true, mute = false },
 	menu = { border_color = "#A1C7FF" },
-	style = { icons = "nerd" },
+	style = { icons = "nerd", glyphs = {} },
 	log = { level = "warn" },
 }
 
@@ -176,6 +178,24 @@ local function text_list()
 	}
 end
 
+---@return KcrewRule
+local function text_map()
+	return {
+		check = function(value)
+			if type(value) ~= "table" then
+				return false
+			end
+			for name, glyph in pairs(value) do
+				if type(name) ~= "string" or type(glyph) ~= "string" then
+					return false
+				end
+			end
+			return true
+		end,
+		expected = "table of glyphs by name",
+	}
+end
+
 ---@type table<string, KcrewRule>
 local SCHEMA = {
 	["app.autostart"] = kind("boolean"),
@@ -197,12 +217,14 @@ local SCHEMA = {
 	["input.window_keys"] = kind("boolean"),
 	["input.image_dir"] = text(),
 	["input.image_max_age_hours"] = integer(1, 720),
+	["input.max_height"] = integer(1, 100),
 	["notify.reply"] = kind("boolean"),
 	["notify.approval"] = kind("boolean"),
 	["notify.question"] = kind("boolean"),
 	["notify.mute"] = kind("boolean"),
 	["menu.border_color"] = text(),
 	["style.icons"] = one_of({ "nerd", "ascii" }),
+	["style.glyphs"] = text_map(),
 	["log.level"] = one_of({ "error", "warn", "info", "debug" }),
 }
 

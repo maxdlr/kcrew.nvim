@@ -2,10 +2,12 @@ local chats = require("kcrew.core.chats")
 local files = require("kcrew.ui.files")
 local images = require("kcrew.core.images")
 local notify = require("kcrew.notify").notify
+local refs = require("kcrew.ui.refs")
 
 local M = {}
 
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_input")
+M.MENTIONS = vim.api.nvim_create_namespace("kcrew_input_mentions")
 M.HEIGHT = 6
 local PASTE = vim.api.nvim_create_namespace("kcrew_input_paste")
 
@@ -40,7 +42,43 @@ function M.identity(buf)
 end
 
 ---@param buf integer
-local function placeholder(buf)
+local function paint_mentions(buf)
+	vim.api.nvim_buf_clear_namespace(buf, M.MENTIONS, 0, -1)
+	for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+		for _, mention in ipairs(refs.mentions(line)) do
+			vim.api.nvim_buf_set_extmark(buf, M.MENTIONS, row - 1, mention.col, {
+				end_col = mention.end_col,
+				hl_group = "KcrewFileRef",
+				priority = 200,
+			})
+		end
+	end
+end
+
+---@return integer Most lines the message box may take
+local function max_height()
+	local wanted = require("kcrew.config").get().input.max_height
+	return math.max(M.HEIGHT, math.min(wanted, math.floor(vim.o.lines * 0.6)))
+end
+
+---Sizes every window that shows the box to its text, between the normal height and `input.max_height`. Only the box
+---is resized: the chat above gives or takes the room.
+---@param buf integer
+function M.fit(buf)
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		local text = vim.api.nvim_win_text_height(win, {}).all
+		local height = math.max(M.HEIGHT, math.min(text, max_height()))
+		if height ~= vim.api.nvim_win_get_height(win) then
+			vim.api.nvim_win_set_height(win, height)
+		end
+	end
+end
+
+---Repaints what depends on the text: the hint of an empty box, the file references, the height of the window.
+---@param buf integer
+local function refresh(buf)
+	paint_mentions(buf)
+	M.fit(buf)
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	local id = M.identity(buf)
 	if id and draft(buf) == "" then
@@ -95,7 +133,7 @@ function M.send(buf)
 	local slug = id.key
 	local original = draft(buf)
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
-	placeholder(buf)
+	refresh(buf)
 	chats.send(slug, text, function(ok, message)
 		if ok then
 			return images.mark_sent(text)
@@ -108,7 +146,7 @@ function M.send(buf)
 				vim.list_extend(lines, vim.split(typed, "\n", { plain = true }))
 			end
 			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-			placeholder(buf)
+			refresh(buf)
 		end
 		notify("Chat", (message or "the message was not sent") .. " Your draft is back in the box.", vim.log.levels.WARN)
 	end)
@@ -321,7 +359,7 @@ local function buffer_for(slug)
 		group = group,
 		buffer = buf,
 		callback = function()
-			placeholder(buf)
+			refresh(buf)
 		end,
 	})
 	vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {
@@ -352,7 +390,7 @@ local function buffer_for(slug)
 			vim.schedule(M.sync)
 		end,
 	})
-	placeholder(buf)
+	refresh(buf)
 	return buf
 end
 
@@ -411,6 +449,7 @@ function M.sync()
 			elseif shown.key ~= id.key then
 				local buf = buffer_for(shown.key)
 				vim.api.nvim_win_set_buf(win, buf)
+				M.fit(buf)
 				decorate(win, shown.key)
 				link(win, chat_win)
 			else
@@ -435,6 +474,18 @@ function M.release(slug)
 	end
 	buffers[slug] = nil
 end
+
+vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+	group = vim.api.nvim_create_augroup("kcrew_input_fit", { clear = true }),
+	callback = function()
+		for _, win in ipairs(vim.api.nvim_list_wins()) do
+			local buf = vim.api.nvim_win_get_buf(win)
+			if M.identity(buf) then
+				M.fit(buf)
+			end
+		end
+	end,
+})
 
 vim.api.nvim_create_autocmd({ "BufWinEnter", "WinClosed" }, {
 	group = vim.api.nvim_create_augroup("kcrew_input_sync", { clear = true }),
@@ -465,7 +516,7 @@ function M.open(slug, opts)
 		else
 			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 		end
-		placeholder(buf)
+		refresh(buf)
 	end
 	local win
 	for _, found in ipairs(vim.fn.win_findbuf(buf)) do
@@ -491,6 +542,7 @@ function M.open(slug, opts)
 	end
 	link(win, chat_win)
 	decorate(win, slug)
+	M.fit(buf)
 	local last = vim.api.nvim_buf_line_count(buf)
 	vim.api.nvim_win_set_cursor(0, { last, #(vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or "") })
 	vim.cmd.startinsert({ bang = true })

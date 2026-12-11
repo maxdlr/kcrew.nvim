@@ -13,6 +13,14 @@ function M.capture_notifications()
 	end
 end
 
+---@param items table[] Items given to honcho
+---@return table[] The items that can be picked: the separators are left out
+function M.pickable(items)
+	return vim.tbl_filter(function(item)
+		return item.action ~= false
+	end, items)
+end
+
 ---@param modules string[]
 function M.unload(modules)
 	for name in pairs(package.loaded) do
