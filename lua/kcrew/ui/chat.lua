@@ -79,10 +79,7 @@ local function paint_header(buf, view)
 	end
 	vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, 0, 0, {
 		virt_lines_above = true,
-		virt_lines = {
-			{ { bot_name(view.slug), "KcrewHeader" }, { summary, "KcrewBotDim" } },
-			{ { string.rep("─", 48), "KcrewBotDim" } },
-		},
+		virt_lines = { { { bot_name(view.slug), "KcrewHeader" }, { summary, "KcrewBotDim" } } },
 	})
 end
 
@@ -158,6 +155,7 @@ function M.render(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		anchors[win] = capture(win, view)
 	end
+	view.rendered = rendered
 	write(buf, rendered.lines)
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	for _, mark in ipairs(rendered.marks) do
@@ -166,11 +164,15 @@ function M.render(buf)
 			hl_group = mark.group,
 		})
 	end
-	view.rendered = rendered
 	paint_header(buf, view)
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
 			restore(win, view, anchor)
+			vim.api.nvim_win_call(win, function()
+				if vim.fn.line("w0") == 1 then
+					vim.fn.winrestview({ topfill = 1 })
+				end
+			end)
 		end
 	end
 end
@@ -391,6 +393,7 @@ local function apply_window(win)
 	opts.foldmethod = "expr"
 	opts.foldexpr = "v:lua.require'kcrew.ui.chat'.foldexpr()"
 	opts.foldtext = ""
+	opts.fillchars = "fold: "
 	opts.foldlevel = config.chat.fold_tools and 0 or 99
 	opts.foldenable = true
 	opts.wrap = true
@@ -472,6 +475,21 @@ function M.attach(buf, slug)
 			if vim.fn.line(".") <= 2 then
 				load_older(buf)
 			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("WinScrolled", {
+		group = group,
+		callback = function(args)
+			local win = tonumber(args.match)
+			if not win or not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= buf then
+				return
+			end
+			vim.api.nvim_win_call(win, function()
+				local view = vim.fn.winsaveview()
+				if view.topline == 1 and view.topfill == 0 then
+					vim.fn.winrestview({ topfill = 1 })
+				end
+			end)
 		end,
 	})
 	vim.api.nvim_create_autocmd("BufWipeout", {
