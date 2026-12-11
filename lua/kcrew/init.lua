@@ -2,7 +2,7 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
-M.SUBCOMMANDS = { "status", "log" }
+M.SUBCOMMANDS = { "status", "log", "bots" }
 
 ---@param opts table?
 ---@return string[] errors
@@ -31,10 +31,11 @@ function M.log()
 end
 
 function M.bots()
-	notify("Bots", "The bots picker is not implemented yet (KC-003).", vim.log.levels.INFO)
+	require("kcrew.ui.bots").open()
 end
 
-function M.chat()
+---@param _slug string? Bot to open; used from KC-004 on
+function M.chat(_slug)
 	notify("Chat", "The chat view is not implemented yet (KC-004).", vim.log.levels.INFO)
 end
 

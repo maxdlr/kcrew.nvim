@@ -45,6 +45,13 @@ describe("loading kcrew", function()
 			"kcrew.api.instance",
 			"kcrew.core.bus",
 			"kcrew.core.connection",
+			"kcrew.core.bots",
+			"kcrew.api.members",
+			"kcrew.api.app",
+			"kcrew.ui.format",
+			"kcrew.ui.highlights",
+			"kcrew.ui.menus",
+			"kcrew.ui.bots",
 		}) do
 			require(name)
 		end

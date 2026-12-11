@@ -42,10 +42,11 @@ end
 ---@param name string
 ---@param expected table<string, boolean> Keys the fixtures know
 ---@param live table<string, boolean> Keys seen on the live gateway
-local function compare(name, expected, live)
+---@param optional string[]? Keys that only exist in some states (a session that has not started has no context usage)
+local function compare(name, expected, live, optional)
 	local missing, added = {}, {}
 	for key in pairs(expected) do
-		if not live[key] then
+		if not live[key] and not vim.tbl_contains(optional or {}, key) then
 			table.insert(missing, key)
 		end
 	end
@@ -105,9 +106,34 @@ if slots then
 			compare(
 				"GET /api/chat/slots/{slot}",
 				key_union({ support.json_fixture("slot_history.json") }),
-				key_union({ history })
+				key_union({ history }),
+				{ "context_pct", "context_stale", "context_used_tokens", "context_window_tokens" }
 			)
 		end
+	end
+end
+
+local bots_done, bots, bots_err, bots_meta = false, nil, nil, nil
+require("kcrew.api.members").list(function(list, err, meta)
+	bots_done, bots, bots_err, bots_meta = true, list, err, meta
+end)
+vim.wait(10000, function()
+	return bots_done
+end, 20)
+if bots_err or not bots then
+	say("FAIL  bots: " .. (bots_err and bots_err.message or "no answer"))
+	failures = failures + 1
+elseif #bots == 0 then
+	say("FAIL  bots: the gateway lists no bot")
+	failures = failures + 1
+else
+	local names = vim.tbl_map(function(bot)
+		return string.format("%s (%s%s)", bot.display, bot.state, bot.unread and ", unread" or "")
+	end, bots)
+	say(string.format("OK    bots: %d found: %s", #bots, table.concat(names, ", ")))
+	if bots_meta and (bots_meta.skipped > 0 or bots_meta.partial) then
+		say(string.format("DRIFT bots: %d row(s) ignored, partial=%s", bots_meta.skipped, tostring(bots_meta.partial)))
+		failures = failures + 1
 	end
 end
 

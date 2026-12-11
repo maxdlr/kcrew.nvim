@@ -64,7 +64,7 @@ describe(":Kcrew", function()
 		vim.cmd("Kcrew nope")
 		assert.are.equal(vim.log.levels.ERROR, notified[1].level)
 		assert.is_truthy(notified[1].message:find("nope", 1, true))
-		assert.is_truthy(notified[1].message:find("status, log", 1, true))
+		assert.is_truthy(notified[1].message:find("status, log, bots", 1, true))
 	end)
 
 	it("says so when there is no log file yet", function()
@@ -78,7 +78,7 @@ describe(":Kcrew", function()
 
 	it("completes the subcommands", function()
 		local completion = vim.fn.getcompletion("Kcrew ", "cmdline")
-		assert.are.same({ "status", "log" }, completion)
+		assert.are.same({ "status", "log", "bots" }, completion)
 	end)
 
 	it("applies setup() options to the logger", function()
