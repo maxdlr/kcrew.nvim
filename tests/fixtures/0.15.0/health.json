@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "app": "kirocrew",
+  "version": "0.15.0",
+  "edition": "oss",
+  "gateway_id": "00000000000000000000000000000001",
+  "loop": {
+    "lagging": false,
+    "sustained_lag_episodes": 0
+  }
+}

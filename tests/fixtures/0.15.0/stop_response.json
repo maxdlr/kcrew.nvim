@@ -1,0 +1,8 @@
+{
+  "t": 6.073,
+  "label": "stop",
+  "path": "/api/chat/slots/member-mate.memory-member-mate-00000000000000000000000000000002/stop",
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": "{\"ok\": true}"
+}

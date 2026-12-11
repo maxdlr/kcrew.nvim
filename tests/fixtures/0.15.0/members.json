@@ -1,0 +1,140 @@
+{
+  "members": [
+    {
+      "name": "default",
+      "slug": "default",
+      "kiro_agent": "kirocrew",
+      "workspace": "default",
+      "memory_store": "default",
+      "memory_version": 1,
+      "memory_owner": "",
+      "model": "",
+      "reasoning_effort": "",
+      "approval_mode": "",
+      "worker_model": "",
+      "worker_reasoning_effort": "",
+      "max_workers": 0,
+      "autocompact_pct": 0.0,
+      "dynamic_capabilities": false,
+      "worker_conducts": false,
+      "avatar": {},
+      "source": "kirocrew",
+      "starred": false,
+      "star_order": 0,
+      "dashboard_card_send": false,
+      "show_sessions_in_list": false,
+      "starters": [],
+      "dashboard_created": false,
+      "has_member_id": false,
+      "description": "",
+      "triggers": "",
+      "display_name": "",
+      "slot_key": "",
+      "running": false,
+      "participants": [],
+      "participants_dropped": 0,
+      "has_goal": false,
+      "heartbeat_on": false,
+      "last_active_ts": 0.0,
+      "last_message": "",
+      "has_dm_message": false,
+      "has_user_dm_message": false,
+      "projections": {
+        "asOfSeq": 1,
+        "values": {
+          "roster": {
+            "kiro_agent": "kirocrew",
+            "workspace": "default",
+            "memory_store": "default",
+            "model": "",
+            "source": "kirocrew",
+            "starred": false,
+            "avatar": {},
+            "display_name": "",
+            "slug": "default",
+            "name": "default"
+          }
+        }
+      }
+    },
+    {
+      "name": "mate",
+      "slug": "mate",
+      "kiro_agent": "mate",
+      "workspace": "member-mate",
+      "memory_store": "member-mate-00000000000000000000000000000002",
+      "memory_version": 2,
+      "memory_owner": "mate",
+      "model": "",
+      "reasoning_effort": "",
+      "approval_mode": "",
+      "worker_model": "",
+      "worker_reasoning_effort": "",
+      "max_workers": 0,
+      "autocompact_pct": 0.0,
+      "dynamic_capabilities": false,
+      "worker_conducts": false,
+      "avatar": {
+        "kind": "icon",
+        "pose": "pose-7",
+        "bg": "#979d25"
+      },
+      "source": "builtin",
+      "starred": false,
+      "star_order": 0,
+      "dashboard_card_send": false,
+      "show_sessions_in_list": true,
+      "starters": [],
+      "dashboard_created": false,
+      "has_member_id": true,
+      "description": "",
+      "triggers": "",
+      "display_name": "nvim-test",
+      "slot_key": "member-mate.memory-member-mate-00000000000000000000000000000002",
+      "running": false,
+      "participants": [
+        {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        }
+      ],
+      "participants_dropped": 0,
+      "welcome_owed": true,
+      "welcome_claimed": true,
+      "has_goal": false,
+      "heartbeat_on": false,
+      "last_active_ts": 1796993898.124015,
+      "last_message": "You picked Blue.",
+      "has_dm_message": true,
+      "projections": {
+        "asOfSeq": 41,
+        "values": {
+          "roster": {
+            "kiro_agent": "mate",
+            "workspace": "member-mate",
+            "memory_store": "member-mate-00000000000000000000000000000002",
+            "model": "",
+            "source": "builtin",
+            "starred": false,
+            "avatar": {
+              "kind": "icon",
+              "pose": "pose-7",
+              "bg": "#979d25"
+            },
+            "display_name": "nvim-test",
+            "slot_key": "member-mate.memory-member-mate-00000000000000000000000000000002",
+            "last_active_ts": 1796993898.124015,
+            "last_message": "You picked Blue.",
+            "slug": "mate",
+            "name": "mate"
+          }
+        }
+      }
+    }
+  ]
+}

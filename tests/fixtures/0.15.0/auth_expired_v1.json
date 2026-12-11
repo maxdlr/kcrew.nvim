@@ -1,0 +1,13 @@
+{
+  "status": 401,
+  "headers": {
+    "X-Auth-Required": "true",
+    "WWW-Authenticate": "Bearer error=\"invalid_token\""
+  },
+  "body": {
+    "error": {
+      "type": "authentication_error",
+      "code": "invalid_token"
+    }
+  }
+}

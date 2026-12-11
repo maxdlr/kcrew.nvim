@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "decision": {
+    "decision_id": "approval:63:member-mate.memory-member-mate-00000000000000000000000000000002:5",
+    "kind": "approval",
+    "session_key": "member-mate.memory-member-mate-00000000000000000000000000000002",
+    "state": "resolved",
+    "revision": 2,
+    "initiator": {
+      "id": "p_00000000000000000000000000000000",
+      "kind": "human",
+      "display": {
+        "name": "user@example.com",
+        "login": "",
+        "captured_at": null
+      }
+    },
+    "responder": {
+      "id": "p_00000000000000000000000000000000",
+      "kind": "human",
+      "display": {
+        "name": "user@example.com",
+        "login": "",
+        "captured_at": null
+      }
+    },
+    "outcome": "approved",
+    "resolved_at": 1796993745.098058,
+    "settled_by": "person"
+  }
+}

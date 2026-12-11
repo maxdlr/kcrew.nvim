@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime": { "version": "LuaJIT" },
+  "workspace": {
+    "library": ["$VIMRUNTIME/lua", "${3rd}/luv/library"],
+    "checkThirdParty": false,
+    "ignoreDir": [".tests", "dev"]
+  },
+  "diagnostics": { "globals": ["vim"] }
+}

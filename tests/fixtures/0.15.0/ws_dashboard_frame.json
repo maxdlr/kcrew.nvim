@@ -1,0 +1,15 @@
+{
+  "type": "dashboard",
+  "data": {
+    "version": "0.15.0",
+    "version_display": "0.15.0",
+    "release_channel": "stable",
+    "update_bundled_by_app": true,
+    "update_managed_by": "electron",
+    "platform": "darwin",
+    "sessions": 1,
+    "messages": 0,
+    "tool_calls": 0,
+    "uptime": "1h 42m"
+  }
+}

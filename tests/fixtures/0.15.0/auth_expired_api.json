@@ -1,0 +1,10 @@
+{
+  "status": 403,
+  "headers": {
+    "X-Auth-Required": "true"
+  },
+  "body": {
+    "error": "token expired",
+    "code": "forbidden"
+  }
+}

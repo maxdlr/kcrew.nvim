@@ -1,0 +1,18 @@
+data: {"type": "context_usage", "content": "{\"slot\": \"member-mate.memory-member-mate-00000000000000000000000000000002\", \"pct\": 5.9, \"used_tokens\": 59229, \"window_tokens\": 1000000}", "ts": "", "cls": "context_usage"}
+
+data: {"type": "chunk", "content": "Test", "ts": "2026-12-11T12:29:25.064262+00:00", "cls": "chunk"}
+
+data: {"type": "chunk", "content": " received", "ts": "2026-12-11T12:29:25.066027+00:00", "cls": "chunk"}
+
+data: {"type": "chunk", "content": ": I'm here", "ts": "2026-12-11T12:29:25.066337+00:00", "cls": "chunk"}
+
+data: {"type": "chunk", "content": " and", "ts": "2026-12-11T12:29:25.066531+00:00", "cls": "chunk"}
+
+data: {"type": "chunk", "content": " ready.", "ts": "2026-12-11T12:29:25.066695+00:00", "cls": "chunk"}
+
+data: {"type": "assistant", "content": "Test received: I'm here and ready.", "ts": "2026-12-11T12:29:25.233052+00:00", "cls": "msg msg-a"}
+
+data: {"type": "context_usage", "content": "{\"slot\": \"member-mate.memory-member-mate-00000000000000000000000000000002\", \"pct\": 6.5, \"used_tokens\": 65036, \"window_tokens\": 1000000}", "ts": "", "cls": "context_usage"}
+
+data: [DONE]
+

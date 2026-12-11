@@ -1,0 +1,26 @@
+{
+  "pending": [
+    {
+      "ask_id": "00000000000000000000000000000006",
+      "slot": "member-mate.memory-member-mate-00000000000000000000000000000002",
+      "questions": [
+        {
+          "question": "Which color do you prefer?",
+          "header": "COLOR",
+          "options": [
+            {
+              "label": "Red",
+              "description": ""
+            },
+            {
+              "label": "Blue",
+              "description": ""
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "ts": 1796993849.0721128
+    }
+  ]
+}

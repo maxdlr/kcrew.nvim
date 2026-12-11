@@ -1,0 +1,133 @@
+{
+  "api_version": {
+    "current": "1.0"
+  },
+  "features": {
+    "background": false,
+    "client_tools": false,
+    "mcp_tools": false,
+    "approvals": false,
+    "fork": false,
+    "mid_turn_question": false,
+    "instance_events": false,
+    "webhooks": false,
+    "file_uploads": false
+  },
+  "agents": {
+    "default": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "mate": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-conductor": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-dashboard-author": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-dashboard-manager": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-guest": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-heartbeat": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-knowledge": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-ledger-conductor": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-lite": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-pipeline-conductor": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-research": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-security-conductor": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-team-lead": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew-worker": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    },
+    "kirocrew": {
+      "input_modalities": [
+        "text"
+      ],
+      "structured_output": false,
+      "reasoning_summary": []
+    }
+  },
+  "limits": {
+    "max_input_bytes": 102400
+  }
+}

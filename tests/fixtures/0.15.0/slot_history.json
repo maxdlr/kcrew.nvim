@@ -1,0 +1,564 @@
+{
+  "key": "member-mate.memory-member-mate-00000000000000000000000000000002",
+  "title": "nvim-test",
+  "running": false,
+  "admission_queued": false,
+  "turn": 11,
+  "turn_gen": "58c5b0ea",
+  "stopping": false,
+  "stop_state": "idle",
+  "stop_declined": false,
+  "needs_full_chat": false,
+  "activity": [],
+  "messages": [
+    {
+      "role": "notice",
+      "content": "ℹ Your kiro-cli settings choose claude-sonnet-5 as the default model (chat.defaultModel), but this chat could not start on it, so it started on KAS's own default model. To use claude-sonnet-5, pick it in the model picker, or set it as Kiro Crew's default model in Settings.",
+      "cls": "msg msg-info",
+      "ts": "2026-12-11T12:25:44.985068+00:00",
+      "meta": {
+        "mid": "m-27f3c06ea7b042b3"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "First, what would you like to call me? I'm Bot for now.\n\nThe name you pick is the name you will see. Other Bots still reach me by my short name, mate.\n\nA Bot is a helper that is always on. You can give me a whole area of your work, not just one task. I keep track of the goals you give me and follow up without being asked. I also learn how you like things done, and I get better at it over time.\n\nOnce I have a name, I will show you how to work with me. Then I will suggest something for me to own.",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:25:48.398427+00:00",
+      "meta": {
+        "mid": "m-a58a2401c87c486e",
+        "turn_stats": {
+          "elapsed_ms": 5780,
+          "credits": 0.2029,
+          "model": "auto"
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Spike KC-001 test message. Please reply with a single short sentence.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:29:23.410377+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-6b4cab216aca4bc4"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "Test received: I'm here and ready.",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:29:25.233052+00:00",
+      "meta": {
+        "mid": "m-f38ab80204764ded",
+        "turn_stats": {
+          "elapsed_ms": 1813,
+          "credits": 0.1982,
+          "model": "auto",
+          "ttft_ms": 1644,
+          "first_event_ms": 1501
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Write a numbered list of 60 short facts about octopuses, one per line, nothing else.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:30:35.157328+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-b9bbc8178b914d7f"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "1. Octopuses have three hearts.\n2. Two hearts pump blood to the gills.\n3. One heart pumps blood to the body.\n4. Their blood is blue.\n5. Blue blood comes from copper-based hemocyanin.\n6. They have eight arms.\n7. Each arm has hundreds of suckers.\n8. Arms can taste what they touch.\n9. Two thirds of their neurons are in the arms.\n10. They have no bones.\n11. They can squeeze through tiny gaps.\n12. The beak is their only hard part.\n13. They have a doughnut-shaped brain.\n14. The esophagus passes through the brain.\n15. Octopuses are highly intelligent.\n16. They can solve puzzles.\n17. They can open jars from inside.\n18. They can",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:30:38.207342+00:00",
+      "meta": {
+        "mid": "m-45a5210361f24b8b",
+        "turn_stats": {
+          "elapsed_ms": 3044,
+          "model": "auto",
+          "ttft_ms": 1742,
+          "first_event_ms": 1500
+        }
+      }
+    },
+    {
+      "role": "system",
+      "content": "{\"kind\": \"stop_event\", \"id\": \"stop-00000000000000000000000000000003\", \"state\": \"stopped\", \"outcome\": \"soft\", \"ts_start\": \"2026-12-11T12:30:38.143948+00:00\", \"ts_end\": \"2026-12-11T12:30:38.207993+00:00\"}",
+      "cls": "{\"kind\": \"stop_event\", \"id\": \"stop-00000000000000000000000000000003\", \"state\": \"stopped\", \"outcome\": \"soft\", \"ts_start\": \"2026-12-11T12:30:38.143948+00:00\", \"ts_end\": \"2026-12-11T12:30:38.207993+00:00\"}",
+      "ts": "2026-12-11T12:30:38.143971+00:00",
+      "meta": {
+        "kind": "stop_event",
+        "id": "stop-00000000000000000000000000000003",
+        "state": "stopped",
+        "outcome": "soft",
+        "ts_start": "2026-12-11T12:30:38.143948+00:00",
+        "ts_end": "2026-12-11T12:30:38.207993+00:00"
+      }
+    },
+    {
+      "role": "user",
+      "content": "Use a shell tool to run 'ls' in your current workspace directory, then tell me how many entries there are in one short sentence.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:31:39.577098+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-a57ebd047b324c4f"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: List workspace entries",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:31:42.831561+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"ls | wc -l; ls\",\n  \"description\": \"List workspace entries\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "execute",
+        "mid": "m-4d5cdc740f564fe9",
+        "done": true,
+        "output": "Output:\n       0\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "The workspace has 0 entries.",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:31:44.317542+00:00",
+      "meta": {
+        "mid": "m-fd83d9225414471d",
+        "turn_stats": {
+          "elapsed_ms": 4733,
+          "credits": 0.4268,
+          "model": "auto",
+          "ttft_ms": 4591,
+          "first_event_ms": 2965
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Count from 1 to 40, one number per line, nothing else.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:37:33.633682+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-729e095792064810"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:37:36.502615+00:00",
+      "meta": {
+        "mid": "m-34b77d9fbdfc4465",
+        "turn_stats": {
+          "elapsed_ms": 2863,
+          "credits": 0.2166,
+          "model": "auto",
+          "ttft_ms": 2736,
+          "first_event_ms": 2508
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "After that, say the single word OK.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:37:37.596025+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-2058b30c886544b2"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "OK",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:37:38.913019+00:00",
+      "meta": {
+        "mid": "m-0d6e669efeb745f3",
+        "turn_stats": {
+          "elapsed_ms": 1310,
+          "credits": 0.1134,
+          "model": "auto",
+          "ttft_ms": 1171,
+          "first_event_ms": 1051
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Run the shell command `sleep 12` using a tool, then reply with the single word done.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:37:50.872055+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-2e1cb2eb9a5049da"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: Pause for twelve seconds",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:37:52.464821+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"sleep 12\",\n  \"description\": \"Pause for twelve seconds\",\n  \"run_in_background\": false\n}",
+        "kind": "execute",
+        "mid": "m-7cd1be1f9d674e0e",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "done",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:38:05.994071+00:00",
+      "meta": {
+        "mid": "m-a1ceeb9b57a74395",
+        "turn_stats": {
+          "elapsed_ms": 15114,
+          "credits": 0.2334,
+          "model": "auto",
+          "ttft_ms": 14925,
+          "first_event_ms": 1470
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "After that, say the single word OK.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:38:06.012603+00:00",
+      "meta": {
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "human": true,
+        "mid": "m-fd36eaa990f0438c"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "OK",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:38:08.464762+00:00",
+      "meta": {
+        "mid": "m-9c319184084d40eb",
+        "turn_stats": {
+          "elapsed_ms": 2449,
+          "credits": 0.2931,
+          "model": "auto",
+          "ttft_ms": 2316,
+          "first_event_ms": 2069
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Run the shell command `touch spike-approval.txt` in your workspace using a tool, then reply with the single word done.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:53:51.086646+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-67355fc14a9f4b28"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: Create empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:53:53.686786+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval.txt\",\n  \"description\": \"Create empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "execute",
+        "mid": "m-7ffebe4cf9de4353",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Approved: Create empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:55:17.671328+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval.txt\",\n  \"description\": \"Create empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "",
+        "tool_name": "run_command",
+        "mid": "m-4748015d821f4b67",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Approved: Create empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:55:45.139161+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval.txt\",\n  \"description\": \"Create empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "",
+        "tool_name": "list_directory",
+        "mid": "m-fd1087f7936d4220",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "done",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:55:46.933179+00:00",
+      "meta": {
+        "mid": "m-22fd0a20f85a43bc",
+        "turn_stats": {
+          "elapsed_ms": 115830,
+          "credits": 0.3374,
+          "model": "auto",
+          "ttft_ms": 115646,
+          "first_event_ms": 2402
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Run the shell command `touch spike-approval2.txt` in your workspace using a tool, then reply with the single word done.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:55:47.103061+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-3944270f9a4e48b9"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: Create second empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:55:48.699482+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval2.txt\",\n  \"description\": \"Create second empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "execute",
+        "mid": "m-7bb2ab1be92443a3",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Approved: Create second empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:56:28.859690+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval2.txt\",\n  \"description\": \"Create second empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "",
+        "tool_name": "run_command",
+        "mid": "m-d68a72b340af41ed",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Approved: Create second empty test file",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:57:05.899006+00:00",
+      "meta": {
+        "tool_call_id": "run_command_toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"command\": \"touch spike-approval2.txt\",\n  \"description\": \"Create second empty test file\",\n  \"cwd\": \"/Users/jdoe/.kiro/crew/workspace-member-mate\",\n  \"run_in_background\": false\n}",
+        "kind": "",
+        "tool_name": "list_directory",
+        "mid": "m-4ecf1f2897fb4edd",
+        "done": true,
+        "output": "Output:\n\n\nExit Code: 0"
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "done",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:57:07.529777+00:00",
+      "meta": {
+        "mid": "m-638156122ea54b8c",
+        "turn_stats": {
+          "elapsed_ms": 80422,
+          "credits": 0.24,
+          "model": "auto",
+          "ttft_ms": 80249,
+          "first_event_ms": 1357
+        }
+      }
+    },
+    {
+      "role": "user",
+      "content": "Use your structured question tool to ask me one multiple-choice question: 'Which color do you prefer?' with options Red and Blue. Wait for my answer before replying.",
+      "cls": "msg msg-u",
+      "ts": "2026-12-11T12:57:24.780666+00:00",
+      "meta": {
+        "human": true,
+        "author": {
+          "id": "p_00000000000000000000000000000000",
+          "kind": "human",
+          "display": {
+            "name": "user@example.com",
+            "login": "",
+            "captured_at": null
+          }
+        },
+        "mid": "m-df82d995a9624008"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: Tool Load",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:57:27.530720+00:00",
+      "meta": {
+        "tool_call_id": "toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"id\": \"tool::kirocrew-core::ask_question\"\n}",
+        "kind": "other",
+        "mid": "m-ec7db3ca0cad46f2",
+        "done": true,
+        "output": "{\n  \"loaded\": [\n    {\n      \"tool_id\": \"tool::kirocrew-core::ask_question\",\n      \"resource_identity\": {\n        \"kind\": \"mcp\",\n        \"serverName\": \"kirocrew-core\",\n        \"toolName\": \"ask_question\"\n      },\n      \"description\": \"Ask the dashboard user 1-4 multiple-choice questions by posting a question card to the chat: the user clicks an option (or types a custom answer in the card's free-text field). In a dashboard session the call BLOCKS until the user responds and the answers are this tool's result, one '\\\"<question>\\\" -> \\\"<answer>\\\"' line per question — do NOT end your turn; continue with the answers. The result instead says when the user dismissed the card, did not answer in time, or replied in chat (then read their next message), or why no card could be shown (then ask in plain text). Use it when a decision is genuinely needed before the work can continue (which account, a sign-in, approval to delete someone else's work). Default to silence: decide everything you can read, run or infer yourself and say in one line what you picked; never ask just because a choice exists or to confirm a step you already recommend. When you are ending your turn anyway a final [OPTIONS: a | b | c] tag is cheaper and renders on every channel — the card's advantage is several questions at once, multi-select and the free-text field. Dashboard sessions only: from another surface the call returns an [OPTIONS:] steer instead of a card.\",\n      \"input_schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"questions\": {\n            \"type\": \"array\",\n            \"description\": \"1-4 questions to show in one card, each with 1-6 options\",\n            \"items\": {\n              \"type\": \"object\",\n              \"properties\": {\n                \"question\": {\n                  \"type\": \"string\",\n                  \"description\": \"The question text (max 500 chars)\"\n                },\n                \"header\": {\n                  \"type\": \"string\",\n                  \"description\": \"Short category badge shown before the question, e.g. 'SCOPE' (max 50 chars)\"\n                },\n                \"options\": {\n                  \"type\": \"array\",\n                  \"description\": \"The clickable choices\",\n                  \"items\": {\n                    \"type\": \"object\",\n                    \"properties\": {\n                      \"label\": {\n                        \"type\": \"string\",\n                        \"description\": \"Option text (max 200)\"\n                      },\n                      \"description\": {\n                        \"type\": \"string\",\n                        \"description\": \"Optional gloss shown next to the label (max 500)\"\n                      }\n                    },\n                    \"required\": [\n                      \"label\"\n                    ]\n                  }\n                },\n                \"multiSelect\": {\n                  \"type\": \"boolean\",\n                  \"description\": \"Allow selecting several options (default false)\"\n                }\n              },\n              \"required\": [\n                \"question\",\n                \"options\"\n              ]\n            }\n          }\n        },\n        \"required\": [\n          \"questions\"\n        ]\n      }\n    }\n  ],\n  \"not_found\": [],\n  \"tool_id_format\": \"resource-v2\",\n  \"note\": \"Call tool_call with the same tool_id and arguments matching its input_schema. Load it again only if the schema is no longer in context.\"\n}"
+      }
+    },
+    {
+      "role": "tool",
+      "content": "Tool: @kirocrew-core/ask_question",
+      "cls": "msg msg-tool",
+      "ts": "2026-12-11T12:57:28.978179+00:00",
+      "meta": {
+        "tool_call_id": "toolu_0001",
+        "purpose": "",
+        "input": "{\n  \"questions\": [\n    {\n      \"question\": \"Which color do you prefer?\",\n      \"header\": \"COLOR\",\n      \"options\": [\n        {\n          \"label\": \"Red\"\n        },\n        {\n          \"label\": \"Blue\"\n        }\n      ]\n    }\n  ]\n}",
+        "kind": "other",
+        "mcp_server": "kirocrew-core",
+        "mid": "m-edac9c9dfbb54080",
+        "done": true,
+        "output": "User has answered your questions:\n\"Which color do you prefer?\" -> \"Blue\""
+      }
+    },
+    {
+      "role": "assistant",
+      "content": "You picked Blue.",
+      "cls": "msg msg-a",
+      "ts": "2026-12-11T12:58:18.123515+00:00",
+      "meta": {
+        "mid": "m-01161934413646df",
+        "turn_stats": {
+          "elapsed_ms": 53335,
+          "credits": 0.5623,
+          "model": "auto",
+          "ttft_ms": 53190,
+          "first_event_ms": 2606
+        }
+      }
+    }
+  ],
+  "queue": [],
+  "total": 33,
+  "has_more": false,
+  "next_before": 0,
+  "context_pct": 6.8267,
+  "context_stale": false,
+  "context_window_tokens": 1000000,
+  "context_used_tokens": 68267
+}
