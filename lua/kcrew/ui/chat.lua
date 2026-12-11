@@ -474,6 +474,12 @@ local function keymaps(buf)
 	map("go", function()
 		open_in_app(buf)
 	end, "open in the app")
+	map("]b", function()
+		M.go("next")
+	end, "next bot")
+	map("[b", function()
+		M.go("prev")
+	end, "previous bot")
 	map("i", function()
 		local view = view_of(buf)
 		if view then
@@ -619,11 +625,71 @@ function M.attach_uri(buf, name)
 	M.reload(buf)
 end
 
+---@param win integer
+---@return boolean True for the windows that only support the chat (message input, bot list)
+local function is_support_window(win)
+	local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+	return name:find("kcrew://bot/[^/]+/input$") ~= nil or name:find("kcrew://bots$") ~= nil
+end
+
+---Chat window to reuse: the current one, else one already showing a chat, else the first that is not a support window.
+---@return integer
+local function main_window()
+	local current = vim.api.nvim_get_current_win()
+	if not is_support_window(current) then
+		return current
+	end
+	local fallback
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if not is_support_window(win) then
+			if view_of(vim.api.nvim_win_get_buf(win)) then
+				return win
+			end
+			fallback = fallback or win
+		end
+	end
+	return fallback or current
+end
+
+---@return string? Slug of the chat shown in the current buffer
+function M.current_slug()
+	local view = view_of(vim.api.nvim_get_current_buf())
+	return view and view.slug or nil
+end
+
+---@param kind "next"|"prev"|"attention"
+function M.go(kind)
+	local function pick()
+		local from = M.current_slug() or M.last_slug
+		local bot
+		if kind == "attention" then
+			bot = bots.next_waiting(from)
+		else
+			bot = bots.neighbor(from, kind == "next" and 1 or -1)
+		end
+		if not bot then
+			local text = kind == "attention" and "No other bot is waiting for you." or "There is no other bot."
+			return notify("Bots", text, vim.log.levels.INFO)
+		end
+		M.open(bot.slug)
+	end
+	if kind ~= "attention" and #bots.list() > 0 then
+		return pick()
+	end
+	bots.refresh(function(_, message)
+		if message and #bots.list() == 0 then
+			return notify("Bots", message, vim.log.levels.WARN)
+		end
+		pick()
+	end)
+end
+
 ---@param slug string
 ---@param opts { split: boolean? }?
 function M.open(slug, opts)
 	highlights.setup()
 	local buf = buffer_for(slug)
+	vim.api.nvim_set_current_win(main_window())
 	if opts and opts.split then
 		vim.cmd.vsplit()
 	end

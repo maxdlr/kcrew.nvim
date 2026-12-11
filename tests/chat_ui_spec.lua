@@ -303,4 +303,64 @@ describe("kcrew.ui.chat", function()
 			assert.are.equal(-1, vim.fn.foldclosed(lnum), "line " .. lnum .. " is hidden by a stale fold")
 		end
 	end)
+
+	describe("moving between bots", function()
+		before_each(function()
+			local list = {
+				{ slug = "mate", display = "Mate", slot_key = "slot-mate", state = "idle", unread = false },
+				{ slug = "zed", display = "Zed", slot_key = "slot-zed", state = "approval", unread = false },
+			}
+			bots.list = function()
+				return list
+			end
+			bots.refresh = function(cb)
+				cb(list)
+			end
+			replies = {}
+			for _ = 1, 6 do
+				table.insert(replies, page({ "hello" }))
+			end
+		end)
+
+		it("opens the next and the previous bot in the same window with ]b and [b", function()
+			local buf = open("mate")
+			local window = vim.api.nvim_get_current_win()
+			vim.cmd("normal ]b")
+			support.wait(function()
+				return vim.api.nvim_buf_get_name(0):find("bot/zed", 1, true) ~= nil
+			end)
+			assert.are.equal(window, vim.api.nvim_get_current_win())
+			vim.cmd("normal [b")
+			support.wait(function()
+				return vim.api.nvim_get_current_buf() == buf
+			end)
+		end)
+
+		it("jumps to the bot that waits for the user", function()
+			open("mate")
+			ui.go("attention")
+			support.wait(function()
+				return vim.api.nvim_buf_get_name(0):find("bot/zed", 1, true) ~= nil
+			end)
+		end)
+
+		it("says so when nobody waits", function()
+			bots.list()[2].state = "idle"
+			open("mate")
+			ui.go("attention")
+			assert.is_truthy(notified[#notified].message:find("waiting", 1, true))
+		end)
+
+		it("opens a bot in the chat window, not in the input window", function()
+			open("mate")
+			local chat_window = vim.api.nvim_get_current_win()
+			require("kcrew.ui.input").open("mate")
+			vim.cmd.stopinsert()
+			ui.go("next")
+			support.wait(function()
+				return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(chat_window)):find("bot/zed", 1, true) ~= nil
+			end)
+			assert.is_truthy(vim.api.nvim_buf_get_name(0):find("bot/zed", 1, true))
+		end)
+	end)
 end)

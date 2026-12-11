@@ -2,7 +2,7 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
-M.SUBCOMMANDS = { "status", "log", "bots", "chat" }
+M.SUBCOMMANDS = { "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar" }
 
 ---@param opts table?
 ---@return string[] errors
@@ -45,12 +45,64 @@ function M.chat(slug, opts)
 	chat.open(target, opts)
 end
 
+---@param slug string? Defaults to the last bot used, then `default_bot`
+---@return string?
+local function target(slug)
+	local chat = require("kcrew.ui.chat")
+	local name = slug or chat.last_slug or require("kcrew.config").get().default_bot
+	if not name then
+		notify("Chat", "No bot yet: open one with :Kcrew bots.", vim.log.levels.INFO)
+	end
+	return name
+end
+
+---@param slug string?
+function M.input(slug)
+	local name = target(slug)
+	if not name then
+		return
+	end
+	local chat = require("kcrew.ui.chat")
+	if vim.fn.bufwinid(chat.uri(name)) == -1 then
+		chat.open(name)
+	end
+	require("kcrew.ui.input").open(name)
+end
+
+---@param _ string?
+function M.next(_)
+	require("kcrew.ui.chat").go("next")
+end
+
+---@param _ string?
+function M.prev(_)
+	require("kcrew.ui.chat").go("prev")
+end
+
+---@param _ string?
+function M.attention(_)
+	require("kcrew.ui.chat").go("attention")
+end
+
+---@param _ string?
+function M.sidebar(_)
+	require("kcrew.ui.sidebar").toggle()
+end
+
+---@param slug string?
+function M.stop(slug)
+	local name = target(slug)
+	if name then
+		require("kcrew.ui.chat").stop(name)
+	end
+end
+
 ---@param arglead string
 ---@param cmdline string
 ---@return string[]
 function M.complete(arglead, cmdline)
 	local candidates = M.SUBCOMMANDS
-	if cmdline:match("^%s*%S+%s+chat%s") then
+	if cmdline:match("^%s*%S+%s+chat%s") or cmdline:match("^%s*%S+%s+input%s") or cmdline:match("^%s*%S+%s+stop%s") then
 		candidates = vim.tbl_map(function(bot)
 			return bot.slug
 		end, require("kcrew.core.bots").list())

@@ -78,7 +78,17 @@ describe(":Kcrew", function()
 
 	it("completes the subcommands", function()
 		local completion = vim.fn.getcompletion("Kcrew ", "cmdline")
-		assert.are.same({ "status", "log", "bots", "chat" }, completion)
+		assert.are.same(
+			{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar" },
+			completion
+		)
+	end)
+
+	it("tells the user when there is no bot to write to or stop", function()
+		vim.cmd("Kcrew stop")
+		vim.cmd("Kcrew input")
+		assert.are.equal(2, #notified)
+		assert.is_truthy(notified[1].message:find("No bot yet", 1, true))
 	end)
 
 	it("filters the subcommands by what is typed", function()

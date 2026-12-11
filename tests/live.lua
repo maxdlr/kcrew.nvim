@@ -228,5 +228,42 @@ else
 	say("SKIP  chat history: no bot with a conversation yet")
 end
 
+do
+	local auth = require("kcrew.gateway.auth")
+	local endpoint = require("kcrew.gateway.endpoint")
+	local frames, closed, opened = {}, nil, false
+	local connection_ws = require("kcrew.gateway.ws").connect({
+		host = "127.0.0.1",
+		port = endpoint.port(),
+		path = "/api/ws",
+		headers = auth.headers("cookie") or {},
+	}, {
+		on_open = function()
+			opened = true
+		end,
+		on_message = function(text)
+			local ok, frame = pcall(vim.json.decode, text)
+			if ok and type(frame) == "table" and type(frame.type) == "string" then
+				frames[frame.type] = (frames[frame.type] or 0) + 1
+			end
+		end,
+		on_close = function(code, reason)
+			closed = { code = code, reason = reason }
+		end,
+	})
+	vim.wait(6000, function()
+		return opened and next(frames) ~= nil or closed ~= nil
+	end, 20)
+	if closed and not opened then
+		say("FAIL  websocket: " .. tostring(closed.reason))
+		failures = failures + 1
+	else
+		local names = vim.tbl_keys(frames)
+		table.sort(names)
+		say(string.format("OK    websocket: handshake done, first frames: %s", table.concat(names, ", ")))
+	end
+	connection_ws.close()
+end
+
 say(failures == 0 and "live check passed" or string.format("live check: %d problem(s)", failures))
 vim.cmd(failures == 0 and "qa!" or "cquit 1")

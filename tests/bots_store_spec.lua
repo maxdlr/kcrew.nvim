@@ -134,4 +134,61 @@ describe("kcrew.core.bots", function()
 		end)
 		assert.are.equal("no chat yet", message)
 	end)
+
+	describe("navigation", function()
+		local function load(list)
+			listed = list
+			refresh()
+		end
+
+		local function bot(slug, extra)
+			return vim.tbl_extend("force", { slug = slug, display = slug, state = "idle", unread = false }, extra or {})
+		end
+
+		it("orders the bots by display name, whatever their activity", function()
+			load({ bot("c"), bot("A"), bot("b") })
+			assert.are.same(
+				{ "A", "b", "c" },
+				vim.tbl_map(function(b)
+					return b.slug
+				end, bots.ordered())
+			)
+		end)
+
+		it("goes to the next and previous bot, wrapping around", function()
+			load({ bot("a"), bot("b"), bot("c") })
+			assert.are.equal("b", bots.neighbor("a", 1).slug)
+			assert.are.equal("a", bots.neighbor("c", 1).slug)
+			assert.are.equal("c", bots.neighbor("a", -1).slug)
+		end)
+
+		it("starts from the ends when the current bot is unknown", function()
+			load({ bot("a"), bot("b") })
+			assert.are.equal("a", bots.neighbor(nil, 1).slug)
+			assert.are.equal("b", bots.neighbor("zzz", -1).slug)
+		end)
+
+		it("has no neighbor when there is a single bot", function()
+			load({ bot("a") })
+			assert.is_nil(bots.neighbor("a", 1))
+		end)
+
+		it("finds the next bot that waits for the user, starting after the current one", function()
+			load({ bot("a", { unread = true }), bot("b"), bot("c", { state = "approval" }), bot("d", { state = "busy" }) })
+			assert.are.equal("c", bots.next_waiting("a").slug)
+			assert.are.equal("a", bots.next_waiting("c").slug)
+			assert.are.equal("c", bots.next_waiting("b").slug)
+		end)
+
+		it("counts a question and an unread message as waiting, but not a busy bot", function()
+			load({ bot("a"), bot("b", { state = "question" }), bot("c", { state = "busy" }) })
+			assert.are.equal("b", bots.next_waiting("a").slug)
+			assert.is_nil(bots.next_waiting("b"))
+		end)
+
+		it("returns nothing when nobody waits", function()
+			load({ bot("a"), bot("b") })
+			assert.is_nil(bots.next_waiting("a"))
+		end)
+	end)
 end)

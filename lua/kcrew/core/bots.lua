@@ -44,6 +44,60 @@ function M.refresh(cb)
 	end, { silent = true })
 end
 
+---@return KcrewBot[] Stable order for navigation: by display name
+function M.ordered()
+	local sorted = vim.list_slice(M.list())
+	table.sort(sorted, function(a, b)
+		return a.display:lower() < b.display:lower()
+	end)
+	return sorted
+end
+
+---@param bot KcrewBot
+---@return boolean
+local function waiting(bot)
+	return bot.state == "approval" or bot.state == "question" or bot.unread
+end
+
+---@param slug string?
+---@param direction 1|-1
+---@return KcrewBot? The bot after (or before) `slug`, wrapping around; nil when there is no other bot
+function M.neighbor(slug, direction)
+	local list = M.ordered()
+	if #list == 0 or (#list == 1 and list[1].slug == slug) then
+		return nil
+	end
+	local position
+	for index, bot in ipairs(list) do
+		if bot.slug == slug then
+			position = index
+		end
+	end
+	if not position then
+		return direction > 0 and list[1] or list[#list]
+	end
+	return list[(position - 1 + direction) % #list + 1]
+end
+
+---@param slug string?
+---@return KcrewBot? The next bot, after `slug` in navigation order, that needs attention (approval, question, unread)
+function M.next_waiting(slug)
+	local list = M.ordered()
+	local start = 0
+	for index, bot in ipairs(list) do
+		if bot.slug == slug then
+			start = index
+		end
+	end
+	for offset = 1, #list do
+		local bot = list[(start + offset - 1) % #list + 1]
+		if bot.slug ~= slug and waiting(bot) then
+			return bot
+		end
+	end
+	return nil
+end
+
 ---@param bot KcrewBot
 ---@param cb fun(ok: boolean?, message: string?)
 function M.open_in_app(bot, cb)
