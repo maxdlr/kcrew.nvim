@@ -34,6 +34,12 @@ describe("kcrew.ui.render", function()
 		assert.are.same({ "# Title", "body" }, { out.lines[2], out.lines[3] })
 	end)
 
+	it("marks the partial answer of a running turn", function()
+		local out =
+			build({ message({ role = "assistant", raw_role = "streaming", streaming = true, text = "Hel", ts = NOW }) })
+		assert.are.equal("▎ Mate  " .. os.date("%H:%M", NOW) .. " · …", out.lines[1])
+	end)
+
 	it("shows the date when the message is from another day", function()
 		local yesterday = NOW - 2 * 86400
 		local out = build({ message({ ts = yesterday }) })

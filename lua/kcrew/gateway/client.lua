@@ -12,6 +12,7 @@ local M = {}
 ---@field headers table<string, string>?
 ---@field json table|string?
 ---@field timeout_s integer?
+---@field detached boolean? Cut an event-stream answer after its headers
 
 ---@param response KcrewHttpResponse
 ---@return boolean
@@ -28,7 +29,8 @@ function M.request(opts, cb)
 
 	local function send(replayed)
 		local headers = vim.tbl_extend("force", opts.headers or {}, credentials())
-		http.request({
+		local transport = opts.detached and http.request_detached or http.request
+		transport({
 			method = opts.method,
 			url = endpoint.url(opts.path),
 			headers = headers,

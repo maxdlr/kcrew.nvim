@@ -1,4 +1,5 @@
 local bots = require("kcrew.core.bots")
+local bus = require("kcrew.core.bus")
 local chats = require("kcrew.core.chats")
 local highlights = require("kcrew.ui.highlights")
 local notify = require("kcrew.notify").notify
@@ -8,6 +9,7 @@ local render = require("kcrew.ui.render")
 local M = {}
 
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat")
+M.HEADER_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_header")
 M.SCHEME = "kcrew://bot/"
 
 ---@type string?
@@ -33,7 +35,7 @@ end
 ---@param name string
 ---@return string?
 function M.slug_of(name)
-	local slug = name:match("^kcrew://bot/(.+)$")
+	local slug = name:match("^kcrew://bot/([^/]+)$")
 	return slug
 end
 
@@ -67,17 +69,21 @@ end
 ---@param view KcrewView
 local function paint_header(buf, view)
 	local chat = chats.get(view.slug)
-	local state = chat.running and "busy" or "idle"
+	local state = chats.busy(view.slug) and "busy" or "idle"
 	for _, bot in ipairs(bots.list()) do
-		if bot.slug == view.slug then
+		if bot.slug == view.slug and bot.state ~= "idle" then
 			state = bot.state
 		end
 	end
 	local summary = string.format("  %s  %d messages", state, chat.total)
+	if chat.receipt then
+		summary = summary .. " · " .. chat.receipt
+	end
 	if chat.has_more then
 		summary = summary .. " · older messages above"
 	end
-	vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, 0, 0, {
+	vim.api.nvim_buf_clear_namespace(buf, M.HEADER_NAMESPACE, 0, -1)
+	vim.api.nvim_buf_set_extmark(buf, M.HEADER_NAMESPACE, 0, 0, {
 		virt_lines_above = true,
 		virt_lines = { { { bot_name(view.slug), "KcrewHeader" }, { summary, "KcrewBotDim" } } },
 	})
@@ -167,6 +173,9 @@ function M.render(buf)
 	paint_header(buf, view)
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
+			vim.api.nvim_win_call(win, function()
+				vim.cmd("silent! normal! zx")
+			end)
 			restore(win, view, anchor)
 			vim.api.nvim_win_call(win, function()
 				if vim.fn.line("w0") == 1 then
@@ -186,6 +195,7 @@ local function paint_message(buf, message)
 	end
 	write(buf, { message })
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
+	vim.api.nvim_buf_clear_namespace(buf, M.HEADER_NAMESPACE, 0, -1)
 end
 
 ---@param cb fun()
@@ -209,7 +219,7 @@ function M.reload(buf)
 		paint_message(buf, "Loading…")
 	end
 	with_roster(function()
-		chats.refresh(view.slug, function(_, message, changed)
+		chats.refresh(view.slug, function(_, message)
 			if not vim.api.nvim_buf_is_valid(buf) then
 				return
 			end
@@ -219,7 +229,7 @@ function M.reload(buf)
 				end
 				return notify("Chat", message, vim.log.levels.WARN)
 			end
-			if changed or not view.rendered then
+			if not view.rendered then
 				M.render(buf)
 			end
 		end)
@@ -233,13 +243,10 @@ local function load_older(buf)
 		return
 	end
 	view.loading_older = true
-	chats.load_older(view.slug, function(_, message, added)
+	chats.load_older(view.slug, function(_, message)
 		view.loading_older = false
 		if message then
 			return notify("Chat", message, vim.log.levels.WARN)
-		end
-		if added and added > 0 and vim.api.nvim_buf_is_valid(buf) then
-			M.render(buf)
 		end
 	end)
 end
@@ -300,6 +307,43 @@ local function open_in_app(buf)
 	end)
 end
 
+---@param slug string
+function M.stop(slug)
+	local function go()
+		chats.stop(slug, function(ok, message)
+			if not ok then
+				notify("Chat", message or "the turn was not stopped", vim.log.levels.WARN)
+			end
+		end)
+	end
+	if chats.busy(slug) and chats.tool_running(chats.get(slug)) then
+		require("honcho").menu("Stop the turn?", {
+			{ label = "Stop now", desc = "a tool call is still running", action = go },
+			{ label = "Keep running", action = function() end },
+		})
+	else
+		go()
+	end
+end
+
+---@param slug string
+local function fresh_start(slug)
+	require("honcho").menu("Start from a clean context?", {
+		{
+			label = "Clear the context",
+			desc = "the bot forgets this conversation; the transcript stays",
+			action = function()
+				chats.fresh_start(slug, function(ok, message)
+					if not ok or message then
+						notify("Chat", message or "the conversation was not cleared", vim.log.levels.WARN)
+					end
+				end)
+			end,
+		},
+		{ label = "Cancel", action = function() end },
+	})
+end
+
 ---@param buf integer
 local function menu(buf)
 	local view = view_of(buf)
@@ -344,6 +388,13 @@ local function menu(buf)
 			desc = "opens the bot in the app",
 			action = function()
 				open_in_app(buf)
+			end,
+		},
+		{
+			label = "Start from a clean context",
+			desc = "asks for confirmation",
+			action = function()
+				fresh_start(view.slug)
 			end,
 		},
 	})
@@ -423,6 +474,18 @@ local function keymaps(buf)
 	map("go", function()
 		open_in_app(buf)
 	end, "open in the app")
+	map("i", function()
+		local view = view_of(buf)
+		if view then
+			require("kcrew.ui.input").open(view.slug)
+		end
+	end, "write a message")
+	map("<C-c>", function()
+		local view = view_of(buf)
+		if view then
+			M.stop(view.slug)
+		end
+	end, "stop the turn")
 	map("R", function()
 		M.reload(buf)
 	end, "refresh")
@@ -451,6 +514,27 @@ function M.attach(buf, slug)
 	pcall(vim.treesitter.language.register, "markdown", "kcrew")
 	pcall(vim.treesitter.start, buf, "markdown")
 	keymaps(buf)
+	chats.follow(slug, function()
+		return #vim.fn.win_findbuf(buf) > 0
+	end)
+	local unsubscribe = {
+		bus.on("chat:updated", function(updated)
+			if updated == slug and vim.api.nvim_buf_is_valid(buf) then
+				M.render(buf)
+			end
+		end),
+		bus.on("chat:receipt", function(updated)
+			local view = view_of(buf)
+			if updated == slug and view and view.rendered and vim.api.nvim_buf_is_valid(buf) then
+				paint_header(buf, view)
+			end
+		end),
+		bus.on("chat:error", function(failed, message)
+			if failed == slug then
+				notify("Chat", "Updates paused: " .. message .. " Press R to retry.", vim.log.levels.WARN)
+			end
+		end),
+	}
 	local group = vim.api.nvim_create_augroup("kcrew_chat_" .. buf, { clear = true })
 	vim.api.nvim_create_autocmd("BufWinEnter", {
 		group = group,
@@ -496,6 +580,9 @@ function M.attach(buf, slug)
 		group = group,
 		buffer = buf,
 		callback = function()
+			for _, off in ipairs(unsubscribe) do
+				off()
+			end
 			views[buf] = nil
 			if buffers[slug] == buf then
 				buffers[slug] = nil

@@ -4,6 +4,7 @@ local bus = require("kcrew.core.bus")
 local chat_api = require("kcrew.api.chat")
 local config = require("kcrew.config")
 local connection = require("kcrew.core.connection")
+local scheduler = require("kcrew.core.scheduler")
 
 local M = {}
 
@@ -18,9 +19,20 @@ local M = {}
 ---@field running boolean
 ---@field etag string? Validator of the newest page
 ---@field loaded boolean
+---@field receipt string? What happened to the last message sent (shown in the header)
+---@field sending boolean
+---@field grace integer Reads still made after a send even if the bot looks idle
+---@field failures integer Consecutive failed background reads
+---@field visible (fun(): boolean)? Tells whether a window shows the chat
 
 ---@type table<string, KcrewChat>
 local chats = {}
+
+local GRACE_READS = 3
+local MAX_FAILURES = 3
+
+---@type table<KcrewReceiptKind, string>
+local RECEIPTS = { started = "sent", queued = "queued", steered = "injected", accepted = "sent" }
 
 ---@param slug string
 ---@return KcrewChat
@@ -35,9 +47,90 @@ function M.get(slug)
 			next_before = 0,
 			running = false,
 			loaded = false,
+			sending = false,
+			grace = 0,
+			failures = 0,
 		}
 	end
 	return chats[slug]
+end
+
+---@param chat KcrewChat
+---@return boolean
+local function active(chat)
+	return (chat.running or chat.grace > 0) and chat.failures < MAX_FAILURES
+end
+
+---@param chat KcrewChat
+---@param text string?
+local function set_receipt(chat, text)
+	if chat.receipt == text then
+		return
+	end
+	chat.receipt = text
+	bus.emit("chat:receipt", chat.slug)
+end
+
+---@param slug string
+local function ensure_watch(slug)
+	if scheduler.watching(slug) then
+		return
+	end
+	local chat = M.get(slug)
+	scheduler.register(slug, {
+		fast_ms = config.get().chat.poll_ms,
+		active = function()
+			return active(chat)
+		end,
+		visible = function()
+			return chat.visible == nil or chat.visible()
+		end,
+		poll = function(done)
+			M.refresh(slug, function(_, message)
+				if message then
+					chat.failures = chat.failures + 1
+					if chat.failures == MAX_FAILURES then
+						bus.emit("chat:error", slug, message)
+					end
+				else
+					chat.failures = 0
+				end
+				if not chat.running and chat.grace > 0 then
+					chat.grace = chat.grace - 1
+				end
+				if not active(chat) and not chat.sending then
+					set_receipt(chat, nil)
+				end
+				done()
+			end)
+		end,
+	})
+end
+
+---@param slug string
+---@param visible fun(): boolean Tells whether a window shows the chat (slow cadence when not)
+function M.follow(slug, visible)
+	M.get(slug).visible = visible
+	ensure_watch(slug)
+end
+
+---@param chat KcrewChat
+---@return boolean True when a tool call of the last messages has not finished
+function M.tool_running(chat)
+	for position = #chat.messages, math.max(1, #chat.messages - 5), -1 do
+		local tool = chat.messages[position].tool
+		if tool and not tool.done then
+			return true
+		end
+	end
+	return false
+end
+
+---@param slug string
+---@return boolean
+function M.busy(slug)
+	local chat = M.get(slug)
+	return chat.running or chat.grace > 0
 end
 
 ---@param messages KcrewMessage[]
@@ -129,12 +222,22 @@ function M.refresh(slug, cb)
 				if err then
 					return cb(nil, err.message)
 				end
+				chat.failures = 0
 				if not_modified or not page then
+					if active(chat) then
+						scheduler.kick(slug)
+					end
 					return cb(chat, nil, false)
 				end
 				merge_newest(chat, page)
 				chat.loaded = true
+				if chat.running then
+					chat.grace = 0
+				end
 				bus.emit("chat:updated", slug)
+				if active(chat) then
+					scheduler.kick(slug)
+				end
 				cb(chat, nil, true)
 			end)
 		end)
@@ -169,6 +272,84 @@ function M.load_older(slug, cb)
 		chat.next_before = page.next_before
 		bus.emit("chat:updated", slug)
 		cb(chat, nil, added)
+	end)
+end
+
+---@param slug string
+---@param text string
+---@param cb fun(ok: boolean, message: string?)
+function M.send(slug, text, cb)
+	local chat = M.get(slug)
+	if chat.sending then
+		return cb(false, "a message is already being sent")
+	end
+	if connection.state() == "online_readonly" then
+		return cb(false, "this gateway version is read-only for kcrew: nothing was sent")
+	end
+	chat.sending = true
+	set_receipt(chat, "sending…")
+	local function fail(message)
+		chat.sending = false
+		set_receipt(chat, nil)
+		cb(false, message)
+	end
+	ensure_online(function(ok, reason)
+		if not ok then
+			return fail(reason)
+		end
+		resolve_slot(chat, function(slot_key, message)
+			if not slot_key then
+				return fail(message)
+			end
+			chat_api.send(slot_key, text, function(receipt, err)
+				if err or not receipt then
+					return fail(err and err.message or "the message was not sent")
+				end
+				chat.sending = false
+				chat.grace = GRACE_READS
+				chat.failures = 0
+				set_receipt(chat, RECEIPTS[receipt.kind])
+				ensure_watch(slug)
+				scheduler.kick(slug)
+				cb(true, nil)
+			end)
+		end)
+	end)
+end
+
+---@param slug string
+---@param cb fun(ok: boolean, message: string?)
+function M.stop(slug, cb)
+	local chat = M.get(slug)
+	if not chat.slot_key or not M.busy(slug) then
+		return cb(false, "Nothing to stop: the bot is idle.")
+	end
+	chat_api.stop(chat.slot_key, function(ok, err)
+		if not ok then
+			return cb(false, err and err.message or "the turn was not stopped")
+		end
+		chat.grace = GRACE_READS
+		chat.failures = 0
+		set_receipt(chat, "stopping…")
+		ensure_watch(slug)
+		scheduler.kick(slug)
+		cb(true, nil)
+	end)
+end
+
+---@param slug string
+---@param cb fun(ok: boolean, message: string?)
+function M.fresh_start(slug, cb)
+	local chat = M.get(slug)
+	chat_api.fresh_start(slug, function(ok, err)
+		if not ok then
+			return cb(false, err and err.message or "the conversation was not cleared")
+		end
+		chat.etag = nil
+		chat.loaded = false
+		M.refresh(slug, function(_, message)
+			cb(true, message)
+		end)
 	end)
 end
 

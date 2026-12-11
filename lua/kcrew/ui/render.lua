@@ -147,7 +147,7 @@ local function push_message(message, opts, now, builder)
 		local name = role == "user" and "You" or opts.bot_name
 		local head = string.format("▎ %s  %s", name, stamp)
 		if role == "assistant" then
-			head = head .. stats_suffix(message.stats)
+			head = head .. (message.streaming and " · …" or stats_suffix(message.stats))
 		end
 		push(builder, vim.trim(head), role == "user" and "KcrewUser" or "KcrewBot")
 		for _, line in ipairs(split(message.text)) do

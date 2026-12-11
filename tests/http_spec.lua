@@ -190,6 +190,59 @@ describe("kcrew.gateway.http", function()
 		end)
 	end)
 
+	describe("request_detached", function()
+		---@param opts table
+		---@return KcrewHttpResponse? response
+		---@return KcrewGatewayError? err
+		local function detached(opts)
+			local done, response, err = false, nil, nil
+			http.request_detached(opts, function(r, e)
+				done, response, err = true, r, e
+			end)
+			support.wait(function()
+				return done
+			end, 8000)
+			return response, err
+		end
+
+		it("cuts an event stream as soon as its headers arrive", function()
+			server = fake.start(function()
+				return {
+					stream = 'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {"type": "chunk"}\n\n',
+				}
+			end)
+			local response = detached({ method = "POST", url = "http://127.0.0.1:" .. server.port .. "/api/chat", json = {} })
+			assert.are.equal(200, response.status)
+			assert.is_true(response.streaming)
+			support.wait(function()
+				return server.state.disconnected
+			end)
+		end)
+
+		it("returns a JSON answer whole", function()
+			server = fake.start(function()
+				return { status = 202, headers = { ["Content-Type"] = "application/json" }, body = '{"ok":true,"queued":true}' }
+			end)
+			local response = detached({ method = "POST", url = "http://127.0.0.1:" .. server.port .. "/api/chat", json = {} })
+			assert.are.equal(202, response.status)
+			assert.is_nil(response.streaming)
+			assert.are.same({ ok = true, queued = true }, response.json)
+		end)
+
+		it("returns an error status whole", function()
+			server = fake.start(function()
+				return { status = 403, headers = { ["Content-Type"] = "application/json" }, body = '{"error":"no"}' }
+			end)
+			local response = detached({ method = "POST", url = "http://127.0.0.1:" .. server.port .. "/api/chat" })
+			assert.are.equal(403, response.status)
+		end)
+
+		it("reports a refused connection", function()
+			local _, err = detached({ url = "http://127.0.0.1:" .. fake.closed_port() .. "/x" })
+			assert.are.equal("E_OFFLINE", err.code)
+		end)
+	end)
+
 	it("escapes a value for the curl configuration", function()
 		assert.are.equal('"a\\"b\\\\c\\nd"', http.quote('a"b\\c\nd'))
 	end)

@@ -196,4 +196,212 @@ describe("kcrew.core.chats", function()
 		refresh("mate")
 		assert.are.equal("mate", seen)
 	end)
+
+	describe("sending", function()
+		local scheduler, sent
+
+		before_each(function()
+			scheduler = require("kcrew.core.scheduler")
+			scheduler.reset()
+			sent = {}
+			chat_api.send = function(slot_key, text, cb)
+				table.insert(sent, { slot_key = slot_key, text = text })
+				cb(sent.receipt or { kind = "started" })
+			end
+			chat_api.stop = function(_, cb)
+				cb(true)
+			end
+		end)
+
+		---@param slug string
+		---@param text string
+		---@return boolean ok
+		---@return string? message
+		local function send(slug, text)
+			local done, ok, message = false, nil, nil
+			chats.send(slug, text, function(o, m)
+				done, ok, message = true, o, m
+			end)
+			support.wait(function()
+				return done
+			end)
+			return ok, message
+		end
+
+		it("sends to the slot of the bot and shows the receipt", function()
+			table.insert(pages, page({ "a" }, { running = true }))
+			local ok = send("mate", "hello")
+			assert.is_true(ok)
+			assert.are.same({ { slot_key = "slot-mate", text = "hello" } }, vim.list_slice(sent, 1, 1))
+			assert.are.equal("sent", chats.get("mate").receipt)
+			assert.is_true(chats.busy("mate"))
+		end)
+
+		it("labels a queued message and an injected one", function()
+			table.insert(pages, page({ "a" }))
+			sent.receipt = { kind = "queued", queue_id = "q" }
+			send("mate", "x")
+			assert.are.equal("queued", chats.get("mate").receipt)
+			sent.receipt = { kind = "steered" }
+			send("mate", "y")
+			assert.are.equal("injected", chats.get("mate").receipt)
+		end)
+
+		it("opens the thread of a bot without a chat before sending", function()
+			table.insert(pages, page({ "a" }))
+			send("fresh", "hello")
+			assert.are.equal(1, calls.thread)
+			assert.are.equal("slot-new", sent[1].slot_key)
+		end)
+
+		it("reports a failure, clears the receipt and allows a retry", function()
+			chat_api.send = function(_, _, cb)
+				cb(nil, support.err("E_OFFLINE", "offline"))
+			end
+			local ok, message = send("mate", "hello")
+			assert.is_false(ok)
+			assert.are.equal("offline", message)
+			assert.is_nil(chats.get("mate").receipt)
+			assert.is_false(chats.get("mate").sending)
+		end)
+
+		it("refuses a second send while one is in flight", function()
+			local release
+			chat_api.send = function(_, _, cb)
+				release = cb
+			end
+			chats.send("mate", "one", function() end)
+			local ok, message = send("mate", "two")
+			assert.is_false(ok)
+			assert.is_truthy(message:find("already", 1, true))
+			release({ kind = "started" })
+		end)
+
+		it("refuses to send to a gateway that is read-only for the plugin", function()
+			connection.state = function()
+				return "online_readonly"
+			end
+			local ok, message = send("mate", "hello")
+			assert.is_false(ok)
+			assert.is_truthy(message:find("read-only", 1, true))
+			assert.are.same({}, sent)
+		end)
+
+		it("keeps reading after a send even if the bot looks idle, then stops", function()
+			scheduler.defer = function(_, fn)
+				fn()
+			end
+			for _ = 1, 8 do
+				table.insert(pages, page({ "a" }, { running = false, etag = '"x"' }))
+			end
+			send("mate", "hello")
+			support.wait(function()
+				return chats.get("mate").receipt == nil
+			end)
+			assert.is_true(#calls.history >= 3)
+			assert.is_true(#calls.history <= 4)
+			assert.is_false(chats.busy("mate"))
+		end)
+
+		it("keeps polling while the bot runs", function()
+			local rounds = 0
+			scheduler.defer = function(_, fn)
+				rounds = rounds + 1
+				if rounds < 5 then
+					fn()
+				end
+			end
+			for _ = 1, 4 do
+				table.insert(pages, page({ "a" }, { running = true, etag = '"r"' }))
+			end
+			table.insert(pages, page({ "a", "b" }, { running = false, etag = '"done"' }))
+			send("mate", "hello")
+			support.wait(function()
+				return chats.get("mate").etag == '"done"'
+			end)
+			assert.is_false(chats.get("mate").running)
+		end)
+
+		it("stops a running turn through the slot of the bot", function()
+			table.insert(pages, page({ "a" }, { running = true }))
+			refresh("mate")
+			local stopped
+			chat_api.stop = function(slot_key, cb)
+				stopped = slot_key
+				cb(true)
+			end
+			local done, ok = false, nil
+			chats.stop("mate", function(o)
+				done, ok = true, o
+			end)
+			support.wait(function()
+				return done
+			end)
+			assert.is_true(ok)
+			assert.are.equal("slot-mate", stopped)
+			assert.are.equal("stopping…", chats.get("mate").receipt)
+		end)
+
+		it("says there is nothing to stop when the bot is idle", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			local ok, message
+			chats.stop("mate", function(o, m)
+				ok, message = o, m
+			end)
+			assert.is_false(ok)
+			assert.is_truthy(message:find("idle", 1, true))
+		end)
+
+		it("tells whether a tool call is unfinished", function()
+			local chat = chats.get("mate")
+			chat.messages = { { id = "t", role = "tool", tool = { done = false } } }
+			assert.is_true(chats.tool_running(chat))
+			chat.messages = { { id = "t", role = "tool", tool = { done = true } } }
+			assert.is_false(chats.tool_running(chat))
+		end)
+
+		it("stops the background reads after three failures and says so once", function()
+			scheduler.defer = function(_, fn)
+				fn()
+			end
+			local errors = 0
+			require("kcrew.core.bus").on("chat:error", function()
+				errors = errors + 1
+			end)
+			table.insert(pages, page({ "a" }, { running = true }))
+			refresh("mate")
+			for _ = 1, 10 do
+				table.insert(pages, { err = support.err("E_OFFLINE", "offline") })
+			end
+			chat_api.stop = function(_, cb)
+				cb(true)
+			end
+			chats.stop("mate", function() end)
+			support.wait(function()
+				return errors > 0
+			end)
+			assert.are.equal(1, errors)
+			assert.is_true(#calls.history <= 5)
+		end)
+
+		it("clears the context then reloads the history", function()
+			table.insert(pages, page({ "a" }))
+			refresh("mate")
+			chat_api.fresh_start = function(_, cb)
+				cb(true)
+			end
+			table.insert(pages, page({ "a", "z" }, { etag = '"e9"' }))
+			local done, ok
+			chats.fresh_start("mate", function(o)
+				done, ok = true, o
+			end)
+			support.wait(function()
+				return done
+			end)
+			assert.is_true(ok)
+			assert.is_nil(calls.history[#calls.history].opts.etag)
+			assert.are.same({ "a", "z" }, ids_of(chats.get("mate")))
+		end)
+	end)
 end)

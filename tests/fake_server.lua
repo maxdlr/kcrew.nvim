@@ -12,6 +12,7 @@ local M = {}
 ---@field body string?
 ---@field raw string?
 ---@field hang boolean?
+---@field stream string? Raw bytes to write; the connection then stays open
 
 ---@param reply KcrewFakeReply
 ---@return string
@@ -29,13 +30,14 @@ local function build(reply)
 end
 
 ---@param handler fun(request: KcrewFakeRequest): KcrewFakeReply?
----@return { port: integer, requests: KcrewFakeRequest[], close: fun() }
+---@return { port: integer, requests: KcrewFakeRequest[], state: { streams: integer, disconnected: boolean }, close: fun() }
 function M.start(handler)
 	local server = assert(vim.uv.new_tcp())
 	assert(server:bind("127.0.0.1", 0))
 	local port = server:getsockname().port
 	local requests = {}
 	local sockets = {}
+	local state = { streams = 0, disconnected = false }
 
 	server:listen(16, function()
 		local client = assert(vim.uv.new_tcp())
@@ -72,6 +74,16 @@ function M.start(handler)
 			if reply.hang then
 				return
 			end
+			if reply.stream then
+				state.streams = state.streams + 1
+				client:write(reply.stream)
+				client:read_start(function(_, data)
+					if not data then
+						state.disconnected = true
+					end
+				end)
+				return
+			end
 			client:write(build(reply), function()
 				client:shutdown(function()
 					if not client:is_closing() then
@@ -85,6 +97,7 @@ function M.start(handler)
 	return {
 		port = port,
 		requests = requests,
+		state = state,
 		close = function()
 			for _, socket in ipairs(sockets) do
 				if not socket:is_closing() then

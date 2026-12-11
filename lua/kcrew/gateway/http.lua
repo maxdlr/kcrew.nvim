@@ -13,12 +13,14 @@ M.DEFAULT_TIMEOUT_S = 10
 ---@field headers table<string, string>?
 ---@field json table|string?
 ---@field timeout_s integer?
+---@field stream boolean? Do not buffer the answer (`curl -N`)
 
 ---@class KcrewHttpResponse
 ---@field status integer
 ---@field headers table<string, string> Names in lower case
 ---@field body string
 ---@field json any?
+---@field streaming boolean? True when the body is an event stream that was cut after the headers
 
 ---@param value string
 ---@return string
@@ -54,10 +56,11 @@ end
 ---@param opts KcrewHttpRequest
 ---@return string[]
 function M.argv(opts)
-	return {
-		"curl",
-		"-sS",
-		"-i",
+	local argv = { "curl", "-sS", "-i" }
+	if opts.stream then
+		table.insert(argv, "-N")
+	end
+	vim.list_extend(argv, {
 		"-K",
 		"-",
 		"--noproxy",
@@ -69,7 +72,8 @@ function M.argv(opts)
 		"-X",
 		opts.method or "GET",
 		opts.url,
-	}
+	})
+	return argv
 end
 
 ---@param raw string Output of `curl -i`, read as bytes: text mode would turn the CRLF of the HTTP framing into LF
@@ -152,6 +156,98 @@ function M.request(opts, cb)
 			cb(nil, errors.new("E_CLI", "HTTP", "curl could not be started: " .. tostring(start_err)))
 		end)
 	end
+end
+
+---@param raw string
+---@return KcrewHttpResponse? Headers of an event stream once they are complete
+local function stream_head(raw)
+	local position = 1
+	while true do
+		local head_end = raw:find("\r\n\r\n", position, true)
+		if not head_end then
+			return nil
+		end
+		local head = raw:sub(position, head_end - 1)
+		local status = tonumber(head:match("^HTTP/[%d%.]+ (%d%d%d)"))
+		if not status then
+			return nil
+		end
+		if status >= 200 then
+			local headers = {}
+			for line in head:gmatch("[^\r\n]+") do
+				local name, value = line:match("^([^:]+):%s*(.*)$")
+				if name then
+					headers[name:lower()] = value
+				end
+			end
+			if (headers["content-type"] or ""):find("text/event-stream", 1, true) then
+				return { status = status, headers = headers, body = "", streaming = true }
+			end
+			return nil
+		end
+		position = head_end + 4
+	end
+end
+
+---Like `request`, but an event-stream answer is cut as soon as its headers arrive: the gateway keeps
+---running the turn it started (D-004), and the plugin follows it by reading the history.
+---@param opts KcrewHttpRequest
+---@param cb fun(response: KcrewHttpResponse?, err: KcrewGatewayError?)
+function M.request_detached(opts, cb)
+	local stdin, config_err = M.config_text(opts)
+	if not stdin then
+		vim.schedule(function()
+			cb(nil, config_err)
+		end)
+		return
+	end
+	local streamed = vim.tbl_extend("force", {}, opts, { stream = true })
+	local raw, settled, process = "", false, nil
+
+	local function settle(response, err)
+		if settled then
+			return
+		end
+		settled = true
+		cb(response, err)
+	end
+
+	local started, handle = pcall(M.system, M.argv(streamed), {
+		stdin = stdin,
+		stdout = function(_, data)
+			if not data or settled then
+				return
+			end
+			raw = raw .. data
+			local head = stream_head(raw)
+			if head then
+				vim.schedule(function()
+					settle(head, nil)
+					if process then
+						pcall(process.kill, process, 15)
+					end
+				end)
+			end
+		end,
+	}, function(result)
+		vim.schedule(function()
+			if settled then
+				return
+			end
+			if result.code ~= 0 then
+				return settle(nil, M.curl_error(result.code, result.stderr))
+			end
+			local response, parse_err = M.parse(raw)
+			settle(response, parse_err)
+		end)
+	end)
+	if not started then
+		vim.schedule(function()
+			settle(nil, errors.new("E_CLI", "HTTP", "curl could not be started: " .. tostring(handle)))
+		end)
+		return
+	end
+	process = handle
 end
 
 return M

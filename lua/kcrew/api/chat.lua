@@ -33,6 +33,7 @@ local M = {}
 ---@field tool KcrewToolCall?
 ---@field stats KcrewTurnStats?
 ---@field stop KcrewStop?
+---@field streaming boolean? Partial answer of a turn still running
 
 ---@class KcrewHistoryPage
 ---@field messages KcrewMessage[] In the order the gateway sent them
@@ -117,7 +118,8 @@ function M.decode_message(row)
 	end
 	local meta = type(row.meta) == "table" and row.meta or {}
 	local raw_role = text(row.role)
-	local role = ROLES[raw_role] and raw_role or "unknown"
+	local streaming = raw_role == "streaming"
+	local role = streaming and "assistant" or (ROLES[raw_role] and raw_role or "unknown")
 	local content = text(row.content)
 	local ts = iso.parse(row.ts)
 	local id = text(meta.mid)
@@ -127,7 +129,7 @@ function M.decode_message(row)
 	if id == "" then
 		id = fallback_id(raw_role, ts, content)
 	end
-	local message = { id = id, role = role, raw_role = raw_role, text = content, ts = ts }
+	local message = { id = id, role = role, raw_role = raw_role, text = content, ts = ts, streaming = streaming or nil }
 	if role == "tool" then
 		message.tool = decode_tool(meta, content)
 	elseif role == "assistant" then
@@ -230,6 +232,102 @@ function M.history(slot_key, opts, cb)
 		end
 		local page, decode_err = M.decode_history(response.json, response.headers.etag)
 		cb(page, decode_err, false)
+	end)
+end
+
+---@alias KcrewReceiptKind "started"|"queued"|"steered"|"accepted"
+
+---@class KcrewReceipt
+---@field kind KcrewReceiptKind
+---@field queue_id any?
+
+---@param response KcrewHttpResponse
+---@param what string
+---@return KcrewGatewayError
+local function refusal(response, what)
+	local code = type(response.json) == "table" and type(response.json.code) == "string" and response.json.code or nil
+	local detail = code and (" (" .. code:sub(1, 60) .. ")") or ""
+	return errors.new(
+		"E_PROTOCOL",
+		"Chat",
+		string.format("%s: the gateway answered HTTP %d%s", what, response.status, detail)
+	)
+end
+
+---@param response KcrewHttpResponse
+---@return KcrewReceipt? receipt
+---@return KcrewGatewayError? err
+function M.decode_send(response)
+	if response.streaming then
+		return { kind = "started" }, nil
+	end
+	local body = response.json
+	if (response.status == 200 or response.status == 202) and type(body) == "table" and body.ok ~= false then
+		if body.steered == true then
+			return { kind = "steered" }, nil
+		end
+		if body.queued == true then
+			return { kind = "queued", queue_id = body.queue_id }, nil
+		end
+		return { kind = "accepted" }, nil
+	end
+	return nil, refusal(response, "the message was not sent")
+end
+
+---@param slot_key string
+---@param text string
+---@param cb fun(receipt: KcrewReceipt?, err: KcrewGatewayError?)
+function M.send(slot_key, text, cb)
+	client.request({
+		method = "POST",
+		path = "/api/chat",
+		auth = "cookie",
+		json = { message = text, slot = slot_key },
+		detached = true,
+	}, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		local receipt, decode_err = M.decode_send(response)
+		cb(receipt, decode_err)
+	end)
+end
+
+---@param slot_key string
+---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
+function M.stop(slot_key, cb)
+	client.request({
+		method = "POST",
+		path = "/api/chat/slots/" .. encode(slot_key) .. "/stop",
+		auth = "cookie",
+		json = {},
+	}, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		if response.status ~= 200 or type(response.json) ~= "table" or response.json.ok ~= true then
+			return cb(nil, refusal(response, "the turn was not stopped"))
+		end
+		cb(true, nil)
+	end)
+end
+
+---@param slug string
+---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
+function M.fresh_start(slug, cb)
+	client.request({
+		method = "POST",
+		path = "/api/members/" .. encode(slug) .. "/fresh-start",
+		auth = "cookie",
+		json = {},
+	}, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		if response.status ~= 200 then
+			return cb(nil, refusal(response, "the conversation was not cleared"))
+		end
+		cb(true, nil)
 	end)
 end
 

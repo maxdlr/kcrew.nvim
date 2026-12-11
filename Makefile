@@ -3,7 +3,7 @@ MASON_BIN ?= $(HOME)/.local/share/nvim/mason/bin
 STYLUA ?= $(shell command -v stylua 2>/dev/null || echo $(MASON_BIN)/stylua)
 LUALS ?= $(shell command -v lua-language-server 2>/dev/null || echo $(MASON_BIN)/lua-language-server)
 
-.PHONY: test fmt fmt-check check health live
+.PHONY: test fmt fmt-check check health live live-send
 
 test:
 	$(NVIM) --headless --noplugin -u tests/minimal_init.lua \
@@ -25,3 +25,6 @@ health:
 
 live:
 	$(NVIM) --headless --noplugin -u tests/minimal_init.lua -l tests/live.lua
+
+live-send:
+	$(NVIM) --headless --noplugin -u tests/minimal_init.lua -l tests/live_send.lua

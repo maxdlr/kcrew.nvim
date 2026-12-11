@@ -71,6 +71,13 @@ describe("kcrew.api.chat", function()
 			assert.are.equal("x", message.text)
 		end)
 
+		it("reads the partial answer of a running turn as an assistant message", function()
+			local message = chat.decode_message({ role = "streaming", content = "Hel", ts = "2026-12-11T12:00:00Z" })
+			assert.are.equal("assistant", message.role)
+			assert.is_true(message.streaming)
+			assert.are.equal("Hel", message.text)
+		end)
+
 		it("survives a missing content, a missing meta and an unreadable ts", function()
 			local message = chat.decode_message({ role = "assistant", ts = "not a date" })
 			assert.are.equal("", message.text)
@@ -191,6 +198,100 @@ describe("kcrew.api.chat", function()
 			reply.err = support.err("E_OFFLINE")
 			local _, err = fetch({})
 			assert.are.equal("E_OFFLINE", err.code)
+		end)
+	end)
+
+	describe("send", function()
+		it("posts the message to the slot, cutting the stream after the headers", function()
+			reply.response = { status = 200, headers = {}, body = "", streaming = true }
+			local receipt
+			chat.send("slot-1", 'hello "there"', function(r)
+				receipt = r
+			end)
+			assert.are.same({ kind = "started" }, receipt)
+			assert.are.equal("POST", requests[1].method)
+			assert.are.equal("/api/chat", requests[1].path)
+			assert.are.same({ message = 'hello "there"', slot = "slot-1" }, requests[1].json)
+			assert.is_true(requests[1].detached)
+		end)
+
+		it("reads the three forms of receipt", function()
+			assert.are.same({ kind = "started" }, (chat.decode_send({ status = 200, headers = {}, streaming = true })))
+			assert.are.same(
+				{ kind = "queued", queue_id = "q1" },
+				(chat.decode_send({ status = 200, headers = {}, json = { ok = true, queued = true, queue_id = "q1" } }))
+			)
+			assert.are.same(
+				{ kind = "queued" },
+				(chat.decode_send({ status = 202, headers = {}, json = { ok = true, queued = true } }))
+			)
+			assert.are.same(
+				{ kind = "steered" },
+				(chat.decode_send({ status = 200, headers = {}, json = { ok = true, steered = true } }))
+			)
+			assert.are.same({ kind = "accepted" }, (chat.decode_send({ status = 200, headers = {}, json = { ok = true } })))
+		end)
+
+		it("refuses an error status and a body that says ok = false, without echoing the body", function()
+			local _, err = chat.decode_send({ status = 409, headers = {}, json = { code = "busy", error = "SECRET words" } })
+			assert.are.equal("E_PROTOCOL", err.code)
+			assert.is_truthy(err.message:find("409", 1, true))
+			assert.is_truthy(err.message:find("busy", 1, true))
+			assert.is_nil(err.message:find("SECRET", 1, true))
+			assert.is_nil((chat.decode_send({ status = 200, headers = {}, json = { ok = false } })))
+		end)
+
+		it("passes a transport error through", function()
+			reply.err = support.err("E_OFFLINE")
+			local err
+			chat.send("slot-1", "x", function(_, e)
+				err = e
+			end)
+			assert.are.equal("E_OFFLINE", err.code)
+		end)
+	end)
+
+	describe("stop", function()
+		it("posts an empty object to the stop route of the slot", function()
+			reply.response = { status = 200, headers = {}, json = { ok = true } }
+			local ok
+			chat.stop("member-mate.x", function(value)
+				ok = value
+			end)
+			assert.is_true(ok)
+			assert.are.equal("/api/chat/slots/member-mate.x/stop", requests[1].path)
+			assert.are.same({}, requests[1].json)
+		end)
+
+		it("refuses anything but ok = true", function()
+			reply.response = { status = 200, headers = {}, json = { ok = false } }
+			local ok, err
+			chat.stop("k", function(value, e)
+				ok, err = value, e
+			end)
+			assert.is_nil(ok)
+			assert.are.equal("E_PROTOCOL", err.code)
+		end)
+	end)
+
+	describe("fresh_start", function()
+		it("posts to the member route and accepts a 200", function()
+			reply.response = { status = 200, headers = {}, json = { ok = true } }
+			local ok
+			chat.fresh_start("mate", function(value)
+				ok = value
+			end)
+			assert.is_true(ok)
+			assert.are.equal("/api/members/mate/fresh-start", requests[1].path)
+		end)
+
+		it("reports a queue that is not empty", function()
+			reply.response = { status = 409, headers = {}, json = { code = "slot_queue_pending" } }
+			local err
+			chat.fresh_start("mate", function(_, e)
+				err = e
+			end)
+			assert.is_truthy(err.message:find("slot_queue_pending", 1, true))
 		end)
 	end)
 end)

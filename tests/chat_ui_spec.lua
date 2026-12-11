@@ -236,4 +236,71 @@ describe("kcrew.ui.chat", function()
 		open()
 		assert.are.equal("mate", ui.last_slug)
 	end)
+
+	it("repaints from the bus without a request when the chat is updated", function()
+		local buf = open()
+		local chat = require("kcrew.core.chats").get("mate")
+		table.insert(chat.messages, { id = "x", role = "assistant", raw_role = "assistant", text = "pushed" })
+		require("kcrew.core.bus").emit("chat:updated", "mate")
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		assert.are.equal("pushed", lines[#lines])
+	end)
+
+	it("shows the receipt in the header", function()
+		local buf = open()
+		local chat = require("kcrew.core.chats").get("mate")
+		chat.receipt = "queued"
+		require("kcrew.core.bus").emit("chat:receipt", "mate")
+		local marks = vim.api.nvim_buf_get_extmarks(buf, ui.HEADER_NAMESPACE, 0, -1, { details = true })
+		local text = {}
+		for _, chunk in ipairs(marks[1][4].virt_lines[1]) do
+			table.insert(text, chunk[1])
+		end
+		assert.is_truthy(table.concat(text):find("queued", 1, true))
+	end)
+
+	it("opens the input with i and stops the turn with <C-c>", function()
+		local stopped
+		local chats = require("kcrew.core.chats")
+		open()
+		chats.stop = function(slug, cb)
+			stopped = slug
+			cb(true)
+		end
+		vim.api.nvim_feedkeys(vim.keycode("<C-c>"), "x", false)
+		assert.are.equal("mate", stopped)
+		vim.api.nvim_feedkeys("i", "x", false)
+		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
+	end)
+
+	it("announces that updates are paused, once", function()
+		open()
+		require("kcrew.core.bus").emit("chat:error", "mate", "offline")
+		assert.are.equal(1, #notified)
+		assert.is_truthy(notified[1].message:find("paused", 1, true))
+	end)
+
+	it("recomputes the folds when the layout of the messages changes", function()
+		local tool = {
+			id = "t",
+			role = "tool",
+			raw_role = "tool",
+			text = "Tool: x",
+			tool = { title = "x", input = '{"command":"ls"}', output = "a\nb", kind = "", done = true, call_id = "" },
+		}
+		replies = { { messages = { tool }, skipped = 0, total = 1, has_more = false, next_before = 0, running = false } }
+		local buf = open()
+		vim.cmd.redraw()
+		local chat = require("kcrew.core.chats").get("mate")
+		chat.messages = {
+			{ id = "u1", role = "user", raw_role = "user", text = "first" },
+			{ id = "u2", role = "user", raw_role = "user", text = "second" },
+			{ id = "u3", role = "user", raw_role = "user", text = "third" },
+		}
+		require("kcrew.core.bus").emit("chat:updated", "mate")
+		vim.cmd.redraw()
+		for lnum = 1, vim.api.nvim_buf_line_count(buf) do
+			assert.are.equal(-1, vim.fn.foldclosed(lnum), "line " .. lnum .. " is hidden by a stale fold")
+		end
+	end)
 end)
