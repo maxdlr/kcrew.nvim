@@ -1,4 +1,5 @@
 local format = require("kcrew.ui.format")
+local markdown = require("kcrew.ui.markdown")
 
 local M = {}
 
@@ -26,6 +27,7 @@ local UNKNOWN_WIDTH = 80
 ---@field folds string[] `foldexpr` value per line
 ---@field index KcrewSpan[]
 ---@field unknown integer Messages with a role this plugin does not know
+---@field markdown { first: integer, last: integer }[] Body lines of the assistant messages, when they are rendered as markdown
 
 ---@class KcrewRenderOpts
 ---@field bot_name string
@@ -33,6 +35,7 @@ local UNKNOWN_WIDTH = 80
 ---@field question KcrewQuestionCard? Question waiting for an answer
 ---@field cards table<string, KcrewCard>? Full cards by id, when the gateway listed them
 ---@field placeholder boolean? Reserve the place of the answer the bot is about to write
+---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
 ---@field now integer? Epoch seconds
 
 ---@param ts integer?
@@ -100,6 +103,7 @@ end
 ---@field lines string[]
 ---@field marks KcrewMark[]
 ---@field folds string[]
+---@field markdown { first: integer, last: integer }[]
 
 ---@param builder KcrewBuilder
 ---@param line string
@@ -213,8 +217,17 @@ local function push_message(message, opts, now, builder)
 			head = head .. " · " .. message.via
 		end
 		push(builder, vim.trim(head), role == "user" and "KcrewUser" or "KcrewBot")
-		for _, line in ipairs(split(message.text)) do
+		local body = split(message.text)
+		local markdown_body = role == "assistant" and opts.markdown
+		if markdown_body then
+			body = markdown.align_tables(body)
+		end
+		local first = #builder.lines + 1
+		for _, line in ipairs(body) do
 			push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+		end
+		if markdown_body then
+			table.insert(builder.markdown, { first = first, last = #builder.lines })
 		end
 	elseif role == "tool" and message.tool then
 		push_tool(builder, message.tool)
@@ -276,7 +289,7 @@ end
 ---@return KcrewRendered
 function M.build(messages, opts)
 	local now = opts.now or os.time()
-	local builder = { lines = {}, marks = {}, folds = {} }
+	local builder = { lines = {}, marks = {}, folds = {}, markdown = {} }
 	local index, unknown = {}, 0
 	for position, message in ipairs(messages) do
 		if position > 1 then
@@ -316,7 +329,14 @@ function M.build(messages, opts)
 		end
 		push_question(builder, opts.question)
 	end
-	return { lines = builder.lines, marks = builder.marks, folds = builder.folds, index = index, unknown = unknown }
+	return {
+		lines = builder.lines,
+		marks = builder.marks,
+		folds = builder.folds,
+		index = index,
+		unknown = unknown,
+		markdown = builder.markdown,
+	}
 end
 
 ---@param index KcrewSpan[]

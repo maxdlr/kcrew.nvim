@@ -15,10 +15,17 @@ M.RENDER_MS = 33
 M.REFRESH_MS = 250
 M.MAX_BACKOFF_S = 15
 M.DEGRADED_AFTER = 5
+M.FALLBACK_POLL_MS = 5000
 
 ---@param ms integer
 ---@param fn fun()
 M.defer = function(ms, fn)
+	vim.defer_fn(fn, ms)
+end
+
+---@param ms integer
+---@param fn fun()
+M.poll_defer = function(ms, fn)
 	vim.defer_fn(fn, ms)
 end
 
@@ -31,9 +38,10 @@ end
 ---@field unknown table<string, integer>
 ---@field handle KcrewWsConnection?
 ---@field generation integer
+---@field polling boolean True while the running conversations are read by polling
 
 ---@type KcrewLiveStatus
-local status = { state = "off", attempts = 0, frames = 0, unknown = {}, generation = 0 }
+local status = { state = "off", attempts = 0, frames = 0, unknown = {}, generation = 0, polling = false }
 
 ---@type table<string, boolean>
 local render_pending = {}
@@ -270,6 +278,24 @@ local function resync()
 		chats.sync_pending(chat.slug)
 	end
 	bots.refresh(function() end)
+	sessions.sync_running()
+end
+
+---Reads the running conversations while the WebSocket is down: it is the only source then.
+---@param generation integer
+local function poll_running(generation)
+	status.polling = true
+	M.poll_defer(M.FALLBACK_POLL_MS, function()
+		if generation ~= status.generation or status.state == "open" then
+			status.polling = false
+			return
+		end
+		sessions.sync_running(function()
+			if generation == status.generation then
+				poll_running(generation)
+			end
+		end)
+	end)
 end
 
 local connect
@@ -284,6 +310,9 @@ local function reconnect(generation)
 			connect(generation)
 		end
 	end)
+	if not status.polling then
+		poll_running(generation)
+	end
 end
 
 ---@param generation integer
@@ -342,7 +371,7 @@ function M.stop()
 	if status.handle then
 		status.handle.close()
 	end
-	status = { state = "off", attempts = 0, frames = 0, unknown = {}, generation = status.generation }
+	status = { state = "off", attempts = 0, frames = 0, unknown = {}, generation = status.generation, polling = false }
 	render_pending, refresh_pending, last_read = {}, {}, {}
 	subscribed = false
 end

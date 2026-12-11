@@ -5,7 +5,7 @@ local support = require("tests.support")
 local SLOT = "member-mate.memory-member-mate-00000000000000000000000000000002"
 
 describe("kcrew.core.live", function()
-	local live, chats, bots, connection, server, refreshed, bots_refreshed, deferred, updates
+	local live, chats, bots, connection, server, refreshed, bots_refreshed, deferred, updates, synced_running
 
 	---@param type_name string
 	---@param data table
@@ -50,6 +50,13 @@ describe("kcrew.core.live", function()
 			cb({})
 		end
 		chats.sync_pending = function() end
+		synced_running = 0
+		require("kcrew.core.sessions").sync_running = function(cb)
+			synced_running = synced_running + 1
+			if cb then
+				cb()
+			end
+		end
 		require("kcrew.core.bus").on("chat:updated", function(slug)
 			table.insert(updates, slug)
 		end)
@@ -198,6 +205,38 @@ describe("kcrew.core.live", function()
 			return applied ~= nil
 		end)
 		assert.is_true(applied[SLOT].pending_approval)
+	end)
+
+	it("counts the running conversations from a slots frame, bots' own chats left out", function()
+		open()
+		push(frame("slots", {
+			{ key = "chat-1-1", running = true },
+			{ key = "chat-2-2", running = true },
+			{ key = "chat-3-3", running = false },
+			{ key = SLOT, running = true },
+		}))
+		local sessions = require("kcrew.core.sessions")
+		support.wait(function()
+			return sessions.running_count() == 2
+		end)
+		push(frame("slots", { { key = "chat-1-1", running = false } }))
+		support.wait(function()
+			return sessions.running_count() == 0
+		end)
+	end)
+
+	it("reads the running conversations once when it opens, and does not poll while it is open", function()
+		local polls = {}
+		live.poll_defer = function(ms, fn)
+			table.insert(polls, { ms = ms, fn = fn })
+		end
+		open()
+		support.wait(function()
+			return synced_running == 1
+		end)
+		vim.wait(200)
+		assert.are.equal(1, synced_running)
+		assert.are.same({}, polls)
 	end)
 
 	it("ignores frames of a chat it does not know", function()
@@ -351,6 +390,34 @@ describe("kcrew.core.live", function()
 			support.wait(function()
 				return #refreshed == 2
 			end)
+		end)
+
+		it("polls the running conversations while the socket is down, and stops when it is back", function()
+			local polls = {}
+			live.poll_defer = function(ms, fn)
+				table.insert(polls, { ms = ms, fn = fn })
+			end
+			open()
+			support.wait(function()
+				return synced_running == 1
+			end)
+			server.drop()
+			support.wait(function()
+				return #polls == 1
+			end)
+			assert.are.equal(live.FALLBACK_POLL_MS, polls[1].ms)
+			polls[1].fn()
+			assert.are.equal(2, synced_running)
+			support.wait(function()
+				return #polls == 2
+			end)
+			deferred[#deferred].fn()
+			support.wait(function()
+				return live.is_open()
+			end)
+			polls[2].fn()
+			assert.are.equal(3, synced_running)
+			assert.are.equal(2, #polls)
 		end)
 
 		it("backs off up to 15 s and becomes degraded after 5 failed attempts, while polling takes over", function()

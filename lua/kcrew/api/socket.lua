@@ -5,15 +5,20 @@ local ws = require("kcrew.gateway.ws")
 local M = {}
 
 M.connect = ws.connect
+M.EARLY_CLOSE_MS = 2000
+
+---@type table<integer, boolean>
+local AUTH_CLOSE_CODES = { [1008] = true, [4001] = true, [4401] = true, [4403] = true }
 
 ---Opens the dashboard WebSocket (`/api/ws`) with the session cookie.
----A refused handshake drops the token, so the next attempt asks for a new one.
+---A refused handshake, an auth close code, or a close right after the open drops the
+---token, so the next attempt asks for a new one.
 ---@param handlers KcrewWsHandlers
 ---@return KcrewWsConnection
 function M.open(handlers)
 	local inner
 	local cancelled = false
-	local opened = false
+	local opened_at
 	auth.ensure(function(_, err)
 		if cancelled then
 			return
@@ -28,12 +33,13 @@ function M.open(handlers)
 			headers = auth.headers("cookie") or {},
 		}, {
 			on_open = function()
-				opened = true
+				opened_at = vim.uv.now()
 				handlers.on_open()
 			end,
 			on_message = handlers.on_message,
 			on_close = function(code, reason)
-				if not opened then
+				local early = opened_at and vim.uv.now() - opened_at < M.EARLY_CLOSE_MS
+				if not opened_at or early or AUTH_CLOSE_CODES[code or 0] then
 					auth.invalidate()
 				end
 				handlers.on_close(code, reason)

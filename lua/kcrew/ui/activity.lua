@@ -2,6 +2,7 @@ local bus = require("kcrew.core.bus")
 local chats = require("kcrew.core.chats")
 local config = require("kcrew.config")
 local format = require("kcrew.ui.format")
+local sessions = require("kcrew.core.sessions")
 
 local M = {}
 
@@ -39,15 +40,39 @@ local indicators = {}
 local timer = nil
 local started = false
 local step = 0
+local shown_running = 0
+
+---@param tick integer
+---@return string
+local function frame_at(tick)
+	local icons = FRAMES[config.get().style.icons] or FRAMES.nerd
+	return icons[tick % #icons + 1]
+end
+
+---@param count integer
+---@return string `2 running`
+local function running_label(count)
+	return string.format("%d running", count)
+end
+
+---@return string Spinner and count of the running conversations, empty when none runs
+function M.running_text()
+	local count = sessions.running_count()
+	if count == 0 then
+		return ""
+	end
+	return frame_at(step) .. " " .. running_label(count)
+end
 
 ---@param phase KcrewPhase
+---@param tick integer
+---@param running integer? Conversations running in the background
 ---@return string text
 ---@return string group
-function M.text(phase, tick)
-	local icons = FRAMES[config.get().style.icons] or FRAMES.nerd
-	local frame = icons[tick % #icons + 1]
+function M.text(phase, tick, running)
 	local elapsed = phase.elapsed and (" · " .. format.elapsed(phase.elapsed)) or ""
-	return string.format(" %s %s%s ", frame, format.truncate(phase.label, 50), elapsed),
+	local background = running and running > 0 and (" · " .. running_label(running)) or ""
+	return string.format(" %s %s%s%s ", frame_at(tick), format.truncate(phase.label, 50), elapsed, background),
 		GROUPS[phase.kind] or "KcrewActivity"
 end
 
@@ -149,19 +174,25 @@ end
 ---@return boolean True when at least one chat shows an indicator
 function M.paint()
 	step = step + 1
-	local seen, busy = {}, false
+	local seen = {}
+	local running = sessions.running_count()
+	local busy = running > 0
 	require("kcrew.ui.chat").each_window(function(slug, win)
 		local phase = chats.phase(chats.get(slug))
 		local inline = paint_inline(vim.api.nvim_win_get_buf(win), slug, phase, step)
-		if phase then
-			busy = true
-			if not inline then
-				seen[win] = true
-				local text, group = M.text(phase, step)
-				show(win, text, group)
-			end
+		busy = busy or phase ~= nil
+		if phase and not inline then
+			seen[win] = true
+			show(win, M.text(phase, step, running))
+		elseif running > 0 then
+			seen[win] = true
+			show(win, string.format(" %s ", M.running_text()), "KcrewRunning")
 		end
 	end)
+	if running > 0 or shown_running > 0 then
+		pcall(vim.cmd.redrawstatus)
+	end
+	shown_running = running
 	for win in pairs(vim.deepcopy(indicators)) do
 		if not seen[win] then
 			close(win)
@@ -204,7 +235,7 @@ function M.start()
 		return
 	end
 	started = true
-	for _, event in ipairs({ "chat:phase", "chat:receipt", "chat:updated" }) do
+	for _, event in ipairs({ "chat:phase", "chat:receipt", "chat:updated", "sessions:running" }) do
 		bus.on(event, function()
 			M.refresh()
 		end)
@@ -216,7 +247,7 @@ function M.reset()
 	for win in pairs(vim.deepcopy(indicators)) do
 		close(win)
 	end
-	started, step = false, 0
+	started, step, shown_running = false, 0, 0
 end
 
 return M

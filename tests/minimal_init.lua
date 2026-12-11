@@ -40,6 +40,55 @@ end
 vim.o.packpath = ""
 vim.opt.rtp = rtp
 
+vim.env.KIROCREW_PORT = "1"
+
+local real_system = vim.system
+---@param cmd string[]
+---@return string?
+local function forbidden(cmd)
+	local bin = vim.fs.basename(cmd[1] or "")
+	if bin == "kirocrew" or bin == "open" or bin == "xdg-open" or bin == "osascript" or bin == "pngpaste" then
+		return "spawn of the real `" .. bin .. "`"
+	end
+	for _, arg in ipairs(cmd) do
+		if type(arg) == "string" and (arg:find("127.0.0.1:5476/", 1, true) or arg:find("127.0.0.1:1/", 1, true)) then
+			return "request to the gateway port (5476 or the closed test port 1)"
+		end
+	end
+end
+
+---Tests must never reach the user's real Kiro Crew gateway or CLI.
+---@diagnostic disable-next-line: duplicate-set-field
+vim.system = function(cmd, ...)
+	local reason = type(cmd) == "table" and forbidden(cmd)
+	if reason then
+		error("tests are not hermetic: " .. reason .. ": " .. table.concat(cmd, " "), 2)
+	end
+	return real_system(cmd, ...)
+end
+
+---Tests must never read or write the user's real clipboard.
+local clipboard = { ["+"] = { { "" }, "v" }, ["*"] = { { "" }, "v" } }
+vim.g.clipboard = {
+	name = "kcrew-tests",
+	copy = {
+		["+"] = function(lines, regtype)
+			clipboard["+"] = { lines, regtype }
+		end,
+		["*"] = function(lines, regtype)
+			clipboard["*"] = { lines, regtype }
+		end,
+	},
+	paste = {
+		["+"] = function()
+			return clipboard["+"]
+		end,
+		["*"] = function()
+			return clipboard["*"]
+		end,
+	},
+}
+
 vim.cmd("runtime plugin/plenary.vim")
 vim.o.swapfile = false
 vim.o.shadafile = "NONE"

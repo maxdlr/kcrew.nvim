@@ -210,6 +210,28 @@ describe("kcrew.gateway.ws", function()
 		assert.are.equal("are-you-there", server.received[1].payload)
 	end)
 
+	it("pings the gateway while the connection is quiet", function()
+		ws.PING_MS = 30
+		connect()
+		support.wait(function()
+			return events.open
+		end)
+		support.wait(function()
+			return #server.received >= 1
+		end)
+		assert.are.equal(wsframe.OP.PING, server.received[1].opcode)
+	end)
+
+	it("gives up on a gateway that never answers", function()
+		ws.PING_MS = 30
+		ws.IDLE_MS = 100
+		connect()
+		support.wait(function()
+			return events.closed
+		end)
+		assert.is_truthy(events.closed.reason:find("stopped answering", 1, true))
+	end)
+
 	it("answers a ping that arrives between two fragments", function()
 		connect()
 		support.wait(function()

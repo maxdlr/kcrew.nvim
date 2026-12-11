@@ -105,6 +105,12 @@ describe("loading states", function()
 			assert.is_truthy(activity.text({ kind = "waiting", label = "Waiting" }, 0):find("|", 1, true))
 		end)
 
+		it("adds the running conversations after the phase", function()
+			local text = activity.text({ kind = "waiting", label = "Waiting" }, 0, 2)
+			assert.is_truthy(text:find("Waiting · 2 running", 1, true))
+			assert.is_nil(activity.text({ kind = "waiting", label = "Waiting" }, 0, 0):find("running", 1, true))
+		end)
+
 		it("formats the elapsed time", function()
 			assert.are.equal("9s", format.elapsed(9))
 			assert.are.equal("1m 05s", format.elapsed(65))
@@ -219,6 +225,143 @@ describe("loading states", function()
 			support.wait(function()
 				return #vim.api.nvim_tabpage_list_wins(0) == windows
 			end)
+		end)
+	end)
+
+	describe("running conversations", function()
+		local sessions, ui
+
+		---@param count integer
+		local function run(count)
+			local slots = {}
+			for index = 1, count do
+				slots["chat-" .. index] = { running = true, dm = false }
+			end
+			sessions.apply_slots(slots)
+		end
+
+		before_each(function()
+			sessions = require("kcrew.core.sessions")
+			sessions.reset()
+			require("kcrew.core.connection").state = function()
+				return "online"
+			end
+			require("kcrew.core.bots").list = function()
+				return { { slug = "mate", display = "Mate", slot_key = "slot-mate", state = "idle" } }
+			end
+			require("kcrew.api.chat").history = function(_, _, cb)
+				cb(
+					{ messages = {}, skipped = 0, total = 0, has_more = false, next_before = 0, running = false, etag = '"e"' },
+					nil,
+					false
+				)
+			end
+			vim.cmd("silent! %bwipeout!")
+			ui = require("kcrew.ui.chat")
+			ui.reset()
+			ui.open("mate")
+			support.wait(function()
+				return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] ~= "Loading…"
+			end)
+		end)
+
+		after_each(function()
+			sessions.reset()
+			activity.reset()
+			vim.cmd("silent! %bwipeout!")
+		end)
+
+		it("is empty while nothing runs", function()
+			assert.are.equal("", activity.running_text())
+			assert.is_false(activity.paint())
+		end)
+
+		it("shows a spinner and the count, and keeps the animation going", function()
+			run(2)
+			assert.is_truthy(activity.running_text():find("2 running", 1, true))
+			local first = activity.running_text()
+			assert.is_true(activity.paint())
+			assert.are_not.equal(first, activity.running_text())
+		end)
+
+		it("floats over the chat while a conversation runs, and goes away when none does", function()
+			local windows = #vim.api.nvim_tabpage_list_wins(0)
+			run(1)
+			assert.is_true(activity.paint())
+			assert.are.equal(windows + 1, #vim.api.nvim_tabpage_list_wins(0))
+			run(0)
+			assert.is_false(activity.paint())
+			assert.are.equal(windows, #vim.api.nvim_tabpage_list_wins(0))
+		end)
+
+		it("starts from the event and stops by itself", function()
+			activity.start()
+			local windows = #vim.api.nvim_tabpage_list_wins(0)
+			run(3)
+			assert.are.equal(windows + 1, #vim.api.nvim_tabpage_list_wins(0))
+			run(0)
+			support.wait(function()
+				return #vim.api.nvim_tabpage_list_wins(0) == windows
+			end)
+		end)
+
+		---@return uv.uv_timer_t[] timers Every timer created until `restore` is called
+		---@return fun() restore
+		local function track_timers()
+			local timers, new_timer = {}, vim.uv.new_timer
+			vim.uv.new_timer = function()
+				local timer = new_timer()
+				table.insert(timers, timer)
+				return timer
+			end
+			return timers, function()
+				vim.uv.new_timer = new_timer
+			end
+		end
+
+		it("uses a single timer however often it is refreshed, and closes it when nothing runs", function()
+			local timers, restore = track_timers()
+			run(2)
+			activity.refresh()
+			activity.refresh()
+			activity.refresh()
+			assert.are.equal(1, #timers)
+			run(0)
+			support.wait(function()
+				return timers[1]:is_closing()
+			end)
+			restore()
+		end)
+
+		it("closes the timer and the indicator when Neovim exits", function()
+			local timers, restore = track_timers()
+			local windows = #vim.api.nvim_tabpage_list_wins(0)
+			run(2)
+			activity.refresh()
+			require("kcrew").watch_exit()
+			vim.api.nvim_exec_autocmds("VimLeavePre", { group = "kcrew_exit" })
+			restore()
+			pcall(vim.api.nvim_del_augroup_by_name, "kcrew_exit")
+			assert.are.equal(1, #timers)
+			assert.is_true(timers[1]:is_closing())
+			assert.are.equal(windows, #vim.api.nvim_tabpage_list_wins(0))
+		end)
+
+		it("shows in the statusline and the title, and only while it runs", function()
+			local kcrew = require("kcrew")
+			assert.are.equal("", kcrew.statusline())
+			run(2)
+			assert.is_truthy(kcrew.statusline():find("^kcrew .* 2 running$"))
+			assert.is_truthy(kcrew.title():find("^Mate .* 2 running$"))
+			run(0)
+			assert.are.equal("", kcrew.statusline())
+			assert.are.equal("Mate", kcrew.title())
+		end)
+
+		it("uses ASCII frames when icons are ascii", function()
+			require("kcrew.config").get().style.icons = "ascii"
+			run(1)
+			assert.is_truthy(activity.running_text():find("^[|/\\-] 1 running$"))
 		end)
 	end)
 

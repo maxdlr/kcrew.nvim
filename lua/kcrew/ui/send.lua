@@ -70,7 +70,7 @@ end
 
 ---Puts the composed text in the message box of a bot. Nothing is sent: the user reads, completes and sends it.
 ---@param kind KcrewSendKind
----@param slug string? Bot; chosen from a list when absent
+---@param slug string? Bot; the last one used (then `default_bot`) when absent, chosen from a list when there is none
 ---@param range { line1: integer, line2: integer }?
 function M.run(kind, slug, range)
 	if not vim.tbl_contains(M.KINDS, kind) then
@@ -84,6 +84,7 @@ function M.run(kind, slug, range)
 	if not text then
 		return notify("Send", "Nothing was prepared: " .. (err or "unknown error"), vim.log.levels.WARN)
 	end
+	slug = slug or require("kcrew.ui.chat").last_slug or config.get().default_bot
 	if slug then
 		return require("kcrew.core.starter").ensure(function()
 			hand_over(slug, text)

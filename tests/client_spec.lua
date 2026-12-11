@@ -5,6 +5,7 @@ describe("kcrew.gateway.client", function()
 	local client, http, auth, sent, replies, minted, invalidated
 
 	before_each(function()
+		vim.env.KIROCREW_PORT = "5476"
 		helpers.unload({ "kcrew" })
 		require("kcrew.config").reset()
 		client = require("kcrew.gateway.client")

@@ -5,6 +5,7 @@ describe("kcrew.api.instance", function()
 	local instance, client, reply
 
 	before_each(function()
+		vim.env.KIROCREW_PORT = "5476"
 		helpers.unload({ "kcrew" })
 		require("kcrew.config").reset()
 		instance = require("kcrew.api.instance")

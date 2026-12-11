@@ -40,12 +40,27 @@ local NEEDS_GATEWAY = {
 	inspect = true,
 }
 
+---Closes the WebSocket and stops the polling when Neovim exits. Safe to call again.
+function M.watch_exit()
+	vim.api.nvim_create_autocmd("VimLeavePre", {
+		group = vim.api.nvim_create_augroup("kcrew_exit", { clear = true }),
+		callback = function()
+			for _, name in ipairs({ "kcrew.core.live", "kcrew.core.scheduler", "kcrew.ui.activity" }) do
+				if package.loaded[name] then
+					package.loaded[name].reset()
+				end
+			end
+		end,
+	})
+end
+
 ---@param opts table?
 ---@return string[] errors
 function M.setup(opts)
 	local config = require("kcrew.config")
 	local errors = config.setup(opts)
 	require("kcrew.log").setup(config.get().log)
+	M.watch_exit()
 	return errors
 end
 
@@ -176,6 +191,17 @@ function M.sidebar(_)
 	require("kcrew.ui.sidebar").toggle()
 end
 
+---Puts a reference to the current file (or, in Visual mode, the selected lines) in the message box of the last bot used.
+function M.send_file()
+	local range
+	if vim.fn.mode():find("^[vV\22]") then
+		local first, last = vim.fn.line("v"), vim.fn.line(".")
+		range = { line1 = math.min(first, last), line2 = math.max(first, last) }
+		vim.cmd.normal({ vim.keycode("<Esc>"), bang = true })
+	end
+	require("kcrew.ui.send").run(range and "selection" or "file", nil, range)
+end
+
 ---@param args string? `[selection|file|diagnostics] [bot]`
 ---@param range { line1: integer, line2: integer }? Set when the command was given a range
 function M.send(args, range)
@@ -216,21 +242,28 @@ end
 
 ---@return string Text for lualine (empty when everything is calm)
 function M.statusline()
-	return require("kcrew.core.presence").statusline()
+	local text = require("kcrew.core.presence").statusline()
+	local running = require("kcrew.ui.activity").running_text()
+	if running == "" then
+		return text
+	end
+	return text == "" and ("kcrew " .. running) or (text .. " " .. running)
 end
 
----@return string Name of the bot whose chat is the current buffer, for a tab or window title
+---@return string Name of the bot whose chat is the current buffer, then the running conversations, for a tab or window title
 function M.title()
+	local running = require("kcrew.ui.activity").running_text()
 	local slug = require("kcrew.ui.chat").current_slug()
-	if not slug then
-		return ""
-	end
-	for _, bot in ipairs(require("kcrew.core.bots").list()) do
-		if bot.slug == slug then
-			return bot.display
+	local name = ""
+	if slug then
+		name = slug
+		for _, bot in ipairs(require("kcrew.core.bots").list()) do
+			if bot.slug == slug then
+				name = bot.display
+			end
 		end
 	end
-	return slug
+	return vim.trim(name .. " " .. running)
 end
 
 ---@param slug string?
@@ -286,6 +319,7 @@ function M.command(args, range)
 		)
 		return
 	end
+	M.watch_exit()
 	local function run()
 		M[name](rest ~= "" and rest or nil, range)
 	end

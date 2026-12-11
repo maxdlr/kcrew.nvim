@@ -23,7 +23,7 @@ describe("kcrew.config", function()
 		assert.are.equal(5476, o.gateway.port)
 		assert.are.equal(100, o.history.page)
 		assert.are.equal(1000, o.chat.poll_ms)
-		assert.is_false(o.presence)
+		assert.is_true(o.chat.markdown)
 		assert.is_true(o.app.autostart)
 		assert.are.equal(30000, o.app.start_timeout_ms)
 		assert.is_nil(o.default_bot)
@@ -61,10 +61,10 @@ describe("kcrew.config", function()
 	end)
 
 	it("lists the allowed values of an enum", function()
-		local errors = config.setup({ chat = { follow = "sometimes" } })
+		local errors = config.setup({ style = { icons = "emoji" } })
 		assert.are.equal(1, #errors)
-		assert.is_truthy(errors[1]:find("auto, always, never", 1, true))
-		assert.are.equal("auto", config.get().chat.follow)
+		assert.is_truthy(errors[1]:find("nerd, ascii", 1, true))
+		assert.are.equal("nerd", config.get().style.icons)
 	end)
 
 	it("reports unknown options with their full path", function()
@@ -75,6 +75,22 @@ describe("kcrew.config", function()
 		assert.is_truthy(errors[2]:find("foo", 1, true))
 	end)
 
+	it("warns about a removed option and keeps the rest of the setup", function()
+		local errors = config.setup({
+			presence = true,
+			chat = { show_thinking = true, follow = "never", poll_ms = 2000 },
+			style = { section_border_character = "> " },
+		})
+		table.sort(errors)
+		assert.are.equal(4, #errors)
+		for _, message in ipairs(errors) do
+			assert.is_truthy(message:find("was removed", 1, true))
+		end
+		assert.are.equal(2000, config.get().chat.poll_ms)
+		assert.is_nil(config.get().presence)
+		assert.is_nil(config.get().chat.follow)
+	end)
+
 	it("rejects a group that is not a table", function()
 		local errors = config.setup({ gateway = 5 })
 		assert.are.equal(1, #errors)
@@ -83,8 +99,8 @@ describe("kcrew.config", function()
 	end)
 
 	it("keeps valid fields next to invalid ones", function()
-		config.setup({ gateway = { port = "x" }, presence = true })
-		assert.is_true(config.get().presence)
+		config.setup({ gateway = { port = "x" }, history = { page = 20 } })
+		assert.are.equal(20, config.get().history.page)
 		assert.are.equal(5476, config.get().gateway.port)
 	end)
 

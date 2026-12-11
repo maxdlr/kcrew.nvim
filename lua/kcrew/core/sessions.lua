@@ -1,5 +1,6 @@
 local bus = require("kcrew.core.bus")
 local connection = require("kcrew.core.connection")
+local members = require("kcrew.api.members")
 local sessions_api = require("kcrew.api.sessions")
 
 local M = {}
@@ -9,8 +10,21 @@ local M = {}
 ---@field history_key string
 ---@field title string
 
----@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession? }
-local state = { list = {}, loaded_at = nil, closed = nil }
+---@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession?, running: integer }
+local state = { list = {}, loaded_at = nil, closed = nil, running = 0 }
+
+---@return integer Conversations (not a bot's own chat) with a turn in progress
+function M.running_count()
+	return state.running
+end
+
+---@param count integer
+local function set_running(count)
+	if count ~= state.running then
+		state.running = count
+		bus.emit("sessions:running", count)
+	end
+end
 
 ---@return KcrewSession[]
 function M.list()
@@ -86,6 +100,13 @@ end
 
 ---@param slots table<string, KcrewSlotState> Decoded `slots` frame
 function M.apply_slots(slots)
+	local running = 0
+	for _, slot in pairs(slots) do
+		if slot.running and not slot.dm then
+			running = running + 1
+		end
+	end
+	set_running(running)
 	local changed = false
 	for _, session in ipairs(state.list) do
 		local slot = slots[session.key]
@@ -103,6 +124,21 @@ function M.apply_slots(slots)
 	if changed then
 		bus.emit("sessions:updated", state.list)
 	end
+end
+
+---Reads the slot states once. A failed read forgets the count: nothing is claimed as running.
+---@param cb fun()?
+function M.sync_running(cb)
+	members.slots(function(slots)
+		if slots then
+			M.apply_slots(slots)
+		else
+			set_running(0)
+		end
+		if cb then
+			cb()
+		end
+	end)
 end
 
 ---@param key string
@@ -229,7 +265,7 @@ function M.resume(cb)
 end
 
 function M.reset()
-	state = { list = {}, loaded_at = nil, closed = nil }
+	state = { list = {}, loaded_at = nil, closed = nil, running = 0 }
 end
 
 return M

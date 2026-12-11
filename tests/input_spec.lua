@@ -172,12 +172,16 @@ describe("kcrew.ui.input", function()
 		assert.are.same({ "kept" }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
 	end)
 
-	it("sends with <CR> in normal mode", function()
+	it("does not send with <CR> in normal mode: it opens the menu", function()
+		local opened = {}
+		package.loaded["honcho"] = {
+			menu = function(title)
+				table.insert(opened, title)
+			end,
+		}
 		compose("via enter")
 		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
-		support.wait(function()
-			return #sent == 1
-		end)
-		assert.are.equal("via enter", sent[1].text)
+		package.loaded["honcho"] = nil
+		assert.are.same({}, sent)
 	end)
 end)

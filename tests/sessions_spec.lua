@@ -103,6 +103,49 @@ describe("kcrew.core.sessions", function()
 		assert.is_false(sessions.get("chat-1").unread)
 	end)
 
+	describe("running conversations", function()
+		---@param running boolean
+		---@param dm boolean?
+		---@return KcrewSlotState
+		local function slot(running, dm)
+			return { running = running, dm = dm or false, pending_approval = false, needs_input = false, unread = false }
+		end
+
+		it("counts the conversations with a turn in progress, not the bots' own chats", function()
+			sessions.apply_slots({ a = slot(true), b = slot(true), c = slot(false), d = slot(true, true) })
+			assert.are.equal(2, sessions.running_count())
+		end)
+
+		it("tells the listeners only when the count changes", function()
+			local seen = {}
+			bus.on("sessions:running", function(count)
+				table.insert(seen, count)
+			end)
+			sessions.apply_slots({ a = slot(true) })
+			sessions.apply_slots({ a = slot(true) })
+			sessions.apply_slots({ a = slot(false) })
+			assert.are.same({ 1, 0 }, seen)
+		end)
+
+		it("reads the slot list on demand, and forgets the count when it cannot", function()
+			local members = require("kcrew.api.members")
+			members.slots = function(cb)
+				cb({ a = slot(true) })
+			end
+			local done = 0
+			sessions.sync_running(function()
+				done = done + 1
+			end)
+			assert.are.equal(1, sessions.running_count())
+			members.slots = function(cb)
+				cb(nil, support.err("E_OFFLINE"))
+			end
+			sessions.sync_running()
+			assert.are.equal(0, sessions.running_count())
+			assert.are.equal(1, done)
+		end)
+	end)
+
 	it("renames in the store and tells the chat windows", function()
 		api.list = function(cb)
 			cb({ session("chat-1") })

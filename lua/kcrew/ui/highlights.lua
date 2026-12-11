@@ -21,6 +21,7 @@ M.LINKS = {
 	KcrewActivityWriting = "DiagnosticOk",
 	KcrewActivityTool = "DiagnosticHint",
 	KcrewActivityAttention = "DiagnosticWarn",
+	KcrewRunning = "DiagnosticHint",
 	KcrewQuestion = "DiagnosticInfo",
 }
 

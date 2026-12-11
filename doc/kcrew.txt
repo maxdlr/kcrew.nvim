@@ -57,13 +57,13 @@ configures any other AI tool.
       history = { page = 100 },
       chat = {
         fold_tools = true,
-        show_thinking = false,
-        follow = "auto",
+        markdown = true,
         poll_ms = 1000,
         number = true,
         relativenumber = true,
         signs = true,
       },
+      input = { window_keys = true, image_dir = nil, image_max_age_hours = 24 },
       approval = { confirm = { "%f[%w]rm%s", "git%s+push" --[[ ... ]] } },
       send = {
         deny = { ".env", ".env.*", "*.pem", "*.key" --[[ ... ]] },
@@ -71,7 +71,7 @@ configures any other AI tool.
       },
       notify = { reply = true, approval = true, question = true, mute = false },
       menu = { border_color = "#A1C7FF" },
-      style = { section_border_character = "▌ ", icons = "nerd" },
+      style = { icons = "nerd" },
       log = { level = "warn" },
     })
 <
@@ -94,14 +94,30 @@ raises.
 `default_bot`                Bot opened by `:Kcrew chat` before any was used.
 `history.page`               Messages read per page (1 to 500).
 `chat.fold_tools`            Fold tool calls (default `true`).
-`chat.show_thinking`         Show the bot's reasoning (default `false`).
+`chat.markdown`              Read the answers of the bots as markdown (default
+                             `true`): the tables are aligned and the code
+                             blocks highlighted in their language (treesitter
+                             `markdown`, `markdown_inline` and the language
+                             of the block). Tool calls, your messages,
+                             approvals and questions stay plain text.
+                             `false` keeps the text as the bot wrote it.
 `chat.poll_ms`               Read cadence while a turn runs and the live
                              connection is down.
 `chat.number`, `chat.relativenumber`, `chat.signs`
                              Gutter of a chat.
+`input.window_keys`          <C-h> <C-j> <C-k> <C-l> move between windows in the
+                             message box, in Insert and Normal mode (default
+                             `true`). `false` gives <C-j> back its new line.
+`input.image_dir`            Folder of the images pasted in the message box
+                             (default: `kcrew-images` in the OS temp folder).
+`input.image_max_age_hours`  Pasted images older than this are deleted (default
+                             `24`, 1 to 720). See |kcrew-paste|.
 `approval.confirm`           Lua patterns: a tool call that matches asks for a
                              second confirmation before it is approved.
-`send.deny`                  File name globs that are never sent to a bot.
+`send.deny`                  Globs on file and folder names that are never sent
+                             to a bot. Each part of the path is tested, so
+                             `secrets/` (a folder, trailing `/`) refuses
+                             everything under it, and `*.pem` any `.pem` file.
 `send.templates`             Text put in the message box by |:Kcrew-send|.
                              Placeholders: `{file}`, `{lines}`, `{filetype}`,
                              `{selection}`, `{diagnostics}`, `{branch}`.
@@ -135,7 +151,9 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
 :Kcrew send [selection|file|diagnostics] [bot]
                           Put the selection (with a range), the path of the
                           file or the diagnostics in the message box of a bot.
-                          Nothing is sent until you send it.
+                          Without a bot: the last one used (then
+                          `default_bot`), else a list. Nothing is sent until
+                          you send it.
 :Kcrew inspect {facet} [bot]
                           Read one facet of a bot: `briefing`, `rules`,
                           `goals` or `activity` (|kcrew-inspect|).
@@ -155,6 +173,14 @@ No global mapping is defined. Example:
 >lua
     vim.keymap.set("n", "<leader>kk", "<cmd>Kcrew<cr>")
     vim.keymap.set("x", "<leader>km", ":Kcrew send selection<cr>")
+<
+
+One call puts the current file (in Visual mode: the selected lines) in the
+message box of the last bot used and starts typing there:
+>lua
+    vim.keymap.set({ "n", "x" }, "<leader>kf", function()
+      require("kcrew").send_file()
+    end, { desc = "Kcrew: send file" })
 <
 
 ================================================================================
@@ -194,6 +220,12 @@ output is cut at 40 lines.
 The answer arrives as it is written (WebSocket). When the live connection is
 down the plugin reads the chat again every `chat.poll_ms` while a turn runs.
 
+Markdown: see `chat.markdown`. kcrew needs no plugin for it. Do not add the
+`kcrew` file type to the `file_types` of render-markdown.nvim: it would also
+render your messages and the tool calls, and draw the tables a second time.
+A conceal level above 0 hides `**`, links and so on, so a table whose cells
+use them looks misaligned. Nothing is wrapped: a wide table follows 'wrap'.
+
 Keys in the chat (buffer-local):
 
   <CR>   menu                    i       write a message
@@ -205,12 +237,30 @@ Keys in the chat (buffer-local):
   gq gx      answer / dismiss the question
   gc         decline the card under the cursor
 
-In the message box: <CR> sends, in Insert and Normal mode. <S-CR> or <C-j>
+In the message box: <CR> sends in Insert mode and, in Normal mode, opens the
+menu of the chat beside it. <S-CR> or <M-CR>
 starts a new line (<S-CR> needs a terminal that tells it apart from <CR>: kitty,
-WezTerm, Ghostty or iTerm2 with the extended keyboard protocol; <C-j> works
-everywhere). <C-CR> and <C-s> also send, <C-c> stops the turn, <C-f> completes
-`@file` in Insert mode (<CR> accepts a completion when the menu is open), `q`
-closes (the draft is kept).
+WezTerm, Ghostty or iTerm2 with the extended keyboard protocol; <M-CR> works in
+most terminals). <C-h> <C-j> <C-k> <C-l> go to the window on the left, below,
+above, right (Insert mode is left first; smart-splits is used when installed;
+see `input.window_keys`, which gives <C-j> back its new line). The box is
+bound to one chat and its title bar names it: it follows the chat window to
+another bot, and closes with it. A message is refused if the chat beside the
+box is not the one the box is for. <C-CR> and <C-s> also send, <C-c> stops
+the turn, <C-f> completes `@file` in Insert mode (<CR> accepts a completion
+when the menu is open), `q` closes (the draft is kept).
+
+                                                                 *kcrew-paste*
+<C-v> in Insert mode and `p` in Normal mode paste an image of the clipboard
+(on macOS, e.g. a screenshot copied with Shift-Ctrl-Cmd-4): it is saved as a
+PNG in `input.image_dir` and `@/path/paste-....png` is inserted, which the
+bot reads from disk (the gateway has no field to attach an image to a
+message). Any other clipboard pastes as usual; `p` with a register other than
+the clipboard one is a plain `p`. The image is found with `osascript`
+(`pngpaste` is used when installed); elsewhere than macOS the paste is
+always the plain one. Images are deleted after `input.image_max_age_hours`
+(checked when the box opens and on a paste), and those you sent when Neovim
+exits. Nothing outside `input.image_dir` is ever deleted.
 
 The box empties as soon as you send; if the gateway refuses, the text comes back
 in the box. The message appears in the chat at once, with a spinner while it is
@@ -264,7 +314,9 @@ its `goals` (with key results, reports and check-ins) and its `activity`.
 |:Kcrew-send| composes a message from the editor and puts it in the message
 box of the bot you choose, so you read and complete it before sending. Files
 that match `send.deny` (secrets, keys, credentials) are refused without being
-read. In the message box, <C-f> completes `@file` with the project files.
+read. The default template of a file is `@{file}`, a reference like the ones
+<C-f> completes. In the message box, <C-f> completes `@file` with the project
+files.
 
 ================================================================================
 11. STATUSLINE AND NOTIFICATIONS                              *kcrew-presence*
@@ -279,6 +331,11 @@ an empty string when everything is calm, and `kcrew ✗` when the gateway is
 down. `require("kcrew").title()` returns the name of the bot of the current
 chat, for a tab or window title.
 
+While background work runs (conversations of a bot with a turn in progress),
+both add a moving spinner and a count, for example `⠋ 2 running`. The chat
+shows it in its activity line. It disappears when nothing runs. It follows the
+live connection; the conversations are read by polling only while it is down.
+
 Notifications are shown for what waits for you: an approval, a question, a
 reply in a chat you are not looking at, a lasting loss of the live connection.
 The message of the bot is never put in a notification. `:Kcrew mute 30m`
@@ -290,7 +347,8 @@ silences them, not the statusline.
 All groups are linked to groups of your colorscheme by default and can be
 overridden: `KcrewUser`, `KcrewBot`, `KcrewHeader`, `KcrewTool`,
 `KcrewToolDetail`, `KcrewNotice`, `KcrewError`, `KcrewCard`, `KcrewApproval`,
-`KcrewQuestion`, `KcrewActivity`, `KcrewBotIdle`, `KcrewBotBusy`,
+`KcrewQuestion`, `KcrewActivity`, `KcrewRunning` (spinner and count of the
+running work), `KcrewBotIdle`, `KcrewBotBusy`,
 `KcrewBotApproval`, `KcrewBotQuestion`, `KcrewBotUnread`, `KcrewBotDim`.
 
 ================================================================================

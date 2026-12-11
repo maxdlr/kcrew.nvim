@@ -2,6 +2,7 @@ local bots = require("kcrew.core.bots")
 local bus = require("kcrew.core.bus")
 local chats = require("kcrew.core.chats")
 local highlights = require("kcrew.ui.highlights")
+local markdown = require("kcrew.ui.markdown")
 local notify = require("kcrew.notify").notify
 local refs = require("kcrew.ui.refs")
 local render = require("kcrew.ui.render")
@@ -53,12 +54,6 @@ function M.parse(name)
 	return name:match("^kcrew://chat/([^/]+)$"), true
 end
 
----@param name string
----@return string?
-function M.slug_of(name)
-	return (M.parse(name))
-end
-
 ---@param buf integer
 ---@return KcrewView?
 local function view_of(buf)
@@ -77,6 +72,25 @@ local function bot_name(slug)
 		end
 	end
 	return slug
+end
+
+---@param slug string
+---@return KcrewIdentity
+function M.identity_of(slug)
+	return { kind = chats.get(slug).conversation and "chat" or "bot", key = slug }
+end
+
+---@param buf integer
+---@return KcrewIdentity? The chat a buffer shows
+function M.identity(buf)
+	local view = views[buf]
+	return view and M.identity_of(view.slug) or nil
+end
+
+---@param slug string
+---@return string Name shown for a bot or a conversation
+function M.title(slug)
+	return bot_name(slug)
 end
 
 ---@param buf integer
@@ -188,6 +202,7 @@ function M.render(buf)
 		question = chat.question,
 		cards = require("kcrew.core.cards").all(),
 		placeholder = chats.wants_placeholder(chat),
+		markdown = require("kcrew.config").get().chat.markdown,
 	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
@@ -206,6 +221,9 @@ function M.render(buf)
 	view.rendered = rendered
 	view.pending_key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
 	write(buf, rendered.lines)
+	if require("kcrew.config").get().chat.markdown then
+		markdown.scope(buf, rendered.markdown)
+	end
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	for _, mark in ipairs(rendered.marks) do
 		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
@@ -368,14 +386,13 @@ local function references_to_quickfix(buf)
 		return notify("Chat", "Put the cursor on a message first.", vim.log.levels.INFO)
 	end
 	local items = {}
-	for lnum, line in ipairs(vim.api.nvim_buf_get_lines(buf, span.first - 1, span.last, false)) do
+	for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, span.first - 1, span.last, false)) do
 		for _, ref in ipairs(refs.extract(line)) do
 			local path = refs.resolve(ref.path, vim.fn.getcwd())
 			if path then
 				table.insert(items, { filename = path, lnum = ref.first, text = vim.trim(line) })
 			end
 		end
-		_ = lnum
 	end
 	if #items == 0 then
 		return notify("Chat", "No readable file reference in this message.", vim.log.levels.INFO)
@@ -453,12 +470,13 @@ end
 
 ---@param slug string
 ---@param action "approved"|"rejected"|"trust_command"
-local function decide(slug, action)
+---@param request_id string? The approval the user was looking at, when a menu stood in between
+local function decide(slug, action, request_id)
 	chats.decide(slug, action, function(ok, message)
 		if not ok then
 			notify("Chat", message or "the decision was not sent", vim.log.levels.WARN)
 		end
-	end)
+	end, request_id)
 end
 
 ---@param slug string
@@ -467,22 +485,23 @@ local function approve(slug)
 	if not chat.approval then
 		return notify("Chat", "Nothing is waiting for an approval.", vim.log.levels.INFO)
 	end
+	local request_id = chat.approval.request_id
 	if not chats.needs_confirmation(chat) then
-		return decide(slug, "approved")
+		return decide(slug, "approved", request_id)
 	end
 	require("honcho").menu("This looks destructive. Approve?", {
 		{
 			label = "Refuse",
 			desc = "safe choice",
 			action = function()
-				decide(slug, "rejected")
+				decide(slug, "rejected", request_id)
 			end,
 		},
 		{
 			label = "Approve anyway",
 			desc = chat.approval.tool,
 			action = function()
-				decide(slug, "approved")
+				decide(slug, "approved", request_id)
 			end,
 		},
 		{ label = "Decide later", action = function() end },
@@ -504,7 +523,7 @@ local function always_allow(slug)
 			label = "Always allow",
 			desc = approval.tool,
 			action = function()
-				decide(slug, "trust_command")
+				decide(slug, "trust_command", approval.request_id)
 			end,
 		},
 	})
@@ -524,7 +543,7 @@ local function answer(slug)
 				if not ok then
 					notify("Chat", message or "the answer was not sent", vim.log.levels.WARN)
 				end
-			end)
+			end, card.ask_id)
 		end
 		if item.multi then
 			return notify("Chat", "This question takes several choices: answer it in the app (go).", vim.log.levels.INFO)
@@ -1006,6 +1025,7 @@ function M.attach(buf, slug)
 			if buffers[slug] == buf then
 				buffers[slug] = nil
 			end
+			require("kcrew.ui.input").release(slug)
 		end,
 	})
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
@@ -1105,6 +1125,36 @@ function M.current_slug()
 	return view and view.slug or nil
 end
 
+---@param slug string
+---@return integer? Window of the current tab that shows the chat
+function M.window_for(slug)
+	local buf = buffers[slug]
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then
+		return nil
+	end
+	local current = vim.api.nvim_get_current_win()
+	local linked = vim.w[current].kcrew_chat_win
+	if linked and vim.api.nvim_win_is_valid(linked) and vim.api.nvim_win_get_buf(linked) == buf then
+		return linked
+	end
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		if vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage() then
+			return win
+		end
+	end
+end
+
+---Opens the message menu of a chat, in the window that shows it.
+---@param slug string
+function M.open_menu(slug)
+	local win = M.window_for(slug)
+	if not win then
+		return notify("Chat", "That chat is not shown beside its box.", vim.log.levels.WARN)
+	end
+	vim.api.nvim_set_current_win(win)
+	menu(vim.api.nvim_win_get_buf(win))
+end
+
 ---@param kind "next"|"prev"|"attention"
 function M.go(kind)
 	local function pick()
@@ -1145,6 +1195,7 @@ function M.open(slug, opts)
 	apply_window(vim.api.nvim_get_current_win())
 	M.last_slug = slug
 	M.reload(buf)
+	require("kcrew.ui.input").sync()
 end
 
 ---@param key string Slot key of a conversation

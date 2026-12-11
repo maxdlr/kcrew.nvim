@@ -601,6 +601,29 @@ describe("kcrew.core.chats", function()
 			assert.are.equal("rejected", decided[1][3])
 		end)
 
+		it("refuses to decide when another approval replaced the one the user saw", function()
+			pending()
+			local done, ok, message
+			chats.decide("mate", "approved", function(o, m)
+				done, ok, message = true, o, m
+			end, "3")
+			assert.is_true(done)
+			assert.is_false(ok)
+			assert.is_truthy(message:find("different approval", 1, true))
+			assert.are.same({}, decided)
+		end)
+
+		it("refuses to answer when another question replaced the one the user saw", function()
+			chats.set_question(chats.get("mate"), { ask_id = "q2", slot = "slot-mate", questions = {} })
+			local ok, message
+			chats.answer("mate", {}, function(o, m)
+				ok, message = o, m
+			end, "q1")
+			assert.is_false(ok)
+			assert.is_truthy(message:find("different question", 1, true))
+			assert.are.same({}, answered)
+		end)
+
 		it("never sends anything when nothing is pending", function()
 			local ok, message = decide("approved")
 			assert.is_false(ok)

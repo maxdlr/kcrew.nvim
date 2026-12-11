@@ -423,11 +423,15 @@ end
 ---@param slug string
 ---@param action "approved"|"rejected"|"trust_command"
 ---@param cb fun(ok: boolean, message: string?)
-function M.decide(slug, action, cb)
+---@param expected string? request_id the user saw; refused when another one is pending
+function M.decide(slug, action, cb, expected)
 	local chat = M.get(slug)
 	local approval = chat.approval
 	if not approval or not chat.slot_key then
 		return cb(false, "Nothing is waiting for an approval.")
+	end
+	if expected and approval.request_id ~= expected then
+		return cb(false, "A different approval arrived: nothing was decided. Review it first.")
 	end
 	if chat.deciding then
 		return cb(false, "A decision is already being sent.")
@@ -465,11 +469,15 @@ end
 ---@param slug string
 ---@param answers table<string, string>?
 ---@param cb fun(ok: boolean, message: string?)
-function M.answer(slug, answers, cb)
+---@param expected string? ask_id the user saw; refused when another one is pending
+function M.answer(slug, answers, cb, expected)
 	local chat = M.get(slug)
 	local card = chat.question
 	if not card or not chat.slot_key then
 		return cb(false, "No question is waiting.")
+	end
+	if expected and card.ask_id ~= expected then
+		return cb(false, "A different question arrived: nothing was answered. Review it first.")
 	end
 	if connection.state() == "online_readonly" then
 		return cb(false, "this gateway version is read-only for kcrew: nothing was answered")

@@ -22,8 +22,6 @@ local M = {}
 ---@field changes KcrewCardChange[]
 ---@field expires_at integer? Epoch seconds
 
-M.FINAL = { applied = true, undone = true, cancelled = true, expired = true, failed = true, partial = true }
-
 ---@param value any
 ---@return string
 local function text(value)

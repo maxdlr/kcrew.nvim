@@ -8,12 +8,16 @@ local notify = require("kcrew.notify").notify
 
 ---@class KcrewChatConfig
 ---@field fold_tools boolean
----@field show_thinking boolean
----@field follow "auto"|"always"|"never"
+---@field markdown boolean Read the answers of the bots as markdown: aligned tables, highlighted code blocks
 ---@field poll_ms integer
 ---@field number boolean Line numbers in the left gutter of a conversation
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
 ---@field signs boolean A colored mark in the gutter at the start of each message
+
+---@class KcrewInputConfig
+---@field window_keys boolean Ctrl-h/j/k/l move between windows in the message box (Ctrl-j then no longer makes a new line)
+---@field image_dir string? Folder of the images pasted in the message box (default: `kcrew-images` in the OS temp folder)
+---@field image_max_age_hours integer Pasted images older than this are deleted
 
 ---@class KcrewAppConfig
 ---@field autostart boolean Start the Kiro Crew app when a command needs the gateway and it is not running
@@ -23,7 +27,7 @@ local notify = require("kcrew.notify").notify
 ---@field confirm string[] Lua patterns: a tool call that matches asks for a second confirmation before it is approved
 
 ---@class KcrewSendConfig
----@field deny string[] File name globs whose content is never sent to a bot
+---@field deny string[] Globs on file or folder names (`dir/` for a folder) whose content is never sent to a bot
 ---@field templates { selection: string, file: string, diagnostics: string }
 
 ---@class KcrewNotifyConfig
@@ -33,7 +37,6 @@ local notify = require("kcrew.notify").notify
 ---@field mute boolean
 
 ---@class KcrewStyleConfig
----@field section_border_character string
 ---@field icons "nerd"|"ascii"
 
 ---@class KcrewConfig
@@ -42,11 +45,11 @@ local notify = require("kcrew.notify").notify
 ---@field default_bot string?
 ---@field history KcrewHistoryConfig
 ---@field chat KcrewChatConfig
+---@field input KcrewInputConfig
 ---@field app KcrewAppConfig
 ---@field approval KcrewApprovalConfig
 ---@field send KcrewSendConfig
 ---@field notify KcrewNotifyConfig
----@field presence boolean
 ---@field menu { border_color: string }
 ---@field style KcrewStyleConfig
 ---@field log { level: "error"|"warn"|"info"|"debug" }
@@ -65,13 +68,13 @@ local defaults = {
 	history = { page = 100 },
 	chat = {
 		fold_tools = true,
-		show_thinking = false,
-		follow = "auto",
+		markdown = true,
 		poll_ms = 1000,
 		number = true,
 		relativenumber = true,
 		signs = true,
 	},
+	input = { window_keys = true, image_dir = nil, image_max_age_hours = 24 },
 	app = { autostart = true, start_timeout_ms = 30000 },
 	approval = {
 		confirm = {
@@ -85,17 +88,31 @@ local defaults = {
 		},
 	},
 	send = {
-		deny = { ".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", "credentials*", ".netrc", ".npmrc" },
+		deny = {
+			".env",
+			".env.*",
+			"*.pem",
+			"*.key",
+			"*.p12",
+			"id_rsa*",
+			"id_ed25519*",
+			"credentials*",
+			".netrc",
+			".npmrc",
+			".ssh/",
+			".aws/",
+			".gnupg/",
+			"secrets/",
+		},
 		templates = {
 			selection = "{file}:{lines}\n```{filetype}\n{selection}\n```\n",
-			file = "File: {file}\n",
+			file = "@{file}\n",
 			diagnostics = "Diagnostics for {file} (branch {branch}):\n{diagnostics}\n",
 		},
 	},
 	notify = { reply = true, approval = true, question = true, mute = false },
-	presence = false,
 	menu = { border_color = "#A1C7FF" },
-	style = { section_border_character = "▌ ", icons = "nerd" },
+	style = { icons = "nerd" },
 	log = { level = "warn" },
 }
 
@@ -175,21 +192,29 @@ local SCHEMA = {
 	default_bot = text(),
 	["history.page"] = integer(1, 500),
 	["chat.fold_tools"] = kind("boolean"),
-	["chat.show_thinking"] = kind("boolean"),
-	["chat.follow"] = one_of({ "auto", "always", "never" }),
+	["chat.markdown"] = kind("boolean"),
 	["chat.poll_ms"] = integer(250, 60000),
 	["chat.number"] = kind("boolean"),
 	["chat.relativenumber"] = kind("boolean"),
 	["chat.signs"] = kind("boolean"),
+	["input.window_keys"] = kind("boolean"),
+	["input.image_dir"] = text(),
+	["input.image_max_age_hours"] = integer(1, 720),
 	["notify.reply"] = kind("boolean"),
 	["notify.approval"] = kind("boolean"),
 	["notify.question"] = kind("boolean"),
 	["notify.mute"] = kind("boolean"),
-	presence = kind("boolean"),
 	["menu.border_color"] = text(),
-	["style.section_border_character"] = text(),
 	["style.icons"] = one_of({ "nerd", "ascii" }),
 	["log.level"] = one_of({ "error", "warn", "info", "debug" }),
+}
+
+---@type table<string, boolean> Options that once existed: still accepted, with a warning
+local REMOVED = {
+	["chat.show_thinking"] = true,
+	["chat.follow"] = true,
+	["style.section_border_character"] = true,
+	presence = true,
 }
 
 ---@type table<string, boolean>
@@ -235,6 +260,8 @@ local function walk(input, prefix, clean, errors)
 			else
 				table.insert(errors, string.format("`%s` must be a table, got %s", path, show(value)))
 			end
+		elseif REMOVED[path] then
+			table.insert(errors, string.format("option `%s` was removed and is ignored", path))
 		else
 			table.insert(errors, string.format("unknown option `%s`", path))
 		end

@@ -23,15 +23,26 @@ function M.render(template, vars)
 	return text, nil
 end
 
+---@param name string
+---@param pattern string
+---@return boolean
+local function glob_matches(name, pattern)
+	local ok, regex = pcall(vim.fn.glob2regpat, pattern)
+	return ok and vim.fn.match(name, regex) >= 0
+end
+
 ---@param path string
----@param patterns string[] File name globs
+---@param patterns string[] Globs matched against each path segment; a trailing `/` only matches folders
 ---@return boolean True when the file must never be sent
 function M.denied(path, patterns)
-	local name = vim.fs.basename(path)
-	for _, pattern in ipairs(patterns) do
-		local ok, regex = pcall(vim.fn.glob2regpat, pattern)
-		if ok and vim.fn.match(name, regex) >= 0 then
-			return true
+	local segments = vim.split(path, "/", { plain = true, trimempty = true })
+	for position, segment in ipairs(segments) do
+		local is_folder = position < #segments
+		for _, pattern in ipairs(patterns) do
+			local folder_only = pattern:sub(-1) == "/"
+			if (is_folder or not folder_only) and glob_matches(segment, folder_only and pattern:sub(1, -2) or pattern) then
+				return true
+			end
 		end
 	end
 	return false

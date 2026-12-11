@@ -28,8 +28,6 @@ local function mask(payload, key)
 	return table.concat(out)
 end
 
-M.mask = mask
-
 ---@param opcode integer
 ---@param payload string
 ---@param key string? 4 random bytes: a client must mask, a server must not

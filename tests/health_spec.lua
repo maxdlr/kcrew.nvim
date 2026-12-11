@@ -17,6 +17,7 @@ describe("kcrew.health", function()
 	end
 
 	before_each(function()
+		vim.env.KIROCREW_PORT = "5476"
 		helpers.unload({ "kcrew" })
 		require("kcrew.config").reset()
 		health = require("kcrew.health")

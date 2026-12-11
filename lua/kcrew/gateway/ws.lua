@@ -5,6 +5,8 @@ local M = {}
 
 M.GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 M.HANDSHAKE_TIMEOUT_MS = 5000
+M.PING_MS = 20000
+M.IDLE_MS = 50000
 
 ---@class KcrewWsHandlers
 ---@field on_open fun()
@@ -62,6 +64,7 @@ function M.connect(opts, handlers)
 	local key = vim.base64.encode(random_bytes(16))
 	local parser = wsframe.new_parser({ require_mask = false })
 	local state = { phase = "connecting", closed = false, head = "", message = nil, kind = nil, size = 0 }
+	local last_heard = vim.uv.now()
 
 	local function release()
 		if timer and not timer:is_closing() then
@@ -89,7 +92,15 @@ function M.connect(opts, handlers)
 		if state.closed or socket:is_closing() then
 			return false
 		end
-		socket:write(frame)
+		local request, err = socket:write(frame, function(write_err)
+			if write_err then
+				finish(nil, "write failed: " .. tostring(write_err))
+			end
+		end)
+		if not request then
+			finish(nil, "write failed: " .. tostring(err))
+			return false
+		end
 		return true
 	end
 
@@ -179,7 +190,13 @@ function M.connect(opts, handlers)
 		local rest = state.head:sub(head_end + 4)
 		state.head = ""
 		state.phase = "open"
-		timer:stop()
+		last_heard = vim.uv.now()
+		timer:start(M.PING_MS, M.PING_MS, function()
+			if vim.uv.now() - last_heard >= M.IDLE_MS then
+				return finish(nil, "the gateway stopped answering")
+			end
+			write(wsframe.encode(wsframe.OP.PING, "", random_bytes(4)))
+		end)
 		vim.schedule(function()
 			if not state.closed then
 				handlers.on_open()
@@ -214,7 +231,11 @@ function M.connect(opts, handlers)
 				table.insert(lines, name .. ": " .. value)
 			end
 		end
-		socket:write(table.concat(lines, "\r\n") .. "\r\n\r\n")
+		socket:write(table.concat(lines, "\r\n") .. "\r\n\r\n", function(write_err)
+			if write_err then
+				finish(nil, "write failed: " .. tostring(write_err))
+			end
+		end)
 		socket:read_start(function(read_err, data)
 			if read_err then
 				return finish(nil, "read failed: " .. tostring(read_err))
@@ -222,6 +243,7 @@ function M.connect(opts, handlers)
 			if not data then
 				return finish(nil, "the gateway closed the connection")
 			end
+			last_heard = vim.uv.now()
 			if state.phase == "connecting" then
 				on_handshake_data(data)
 			else

@@ -5,6 +5,7 @@ describe(":Kcrew", function()
 	local notified, restore, instance, gateway, launched
 
 	before_each(function()
+		vim.env.KIROCREW_PORT = "5476"
 		helpers.unload({ "kcrew" })
 		vim.g.loaded_kcrew = nil
 		pcall(vim.api.nvim_del_user_command, "Kcrew")

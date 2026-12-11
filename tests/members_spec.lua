@@ -123,6 +123,15 @@ describe("kcrew.api.members", function()
 			assert.is_true(slots[mate].unread)
 		end)
 
+		it("tells a bot's own chat from a conversation of its own", function()
+			local slots = members.decode_slots(support.json_fixture("chat_slots.json"))
+			assert.is_false(slots["chat-1-1796892930"].dm)
+			local dm = vim.tbl_filter(function(key)
+				return key:find("^member%-mate")
+			end, vim.tbl_keys(slots))[1]
+			assert.is_true(slots[dm].dm)
+		end)
+
 		it("sees a pending approval", function()
 			local row = support.json_fixture("slot_row_pending_approval.json")
 			local slots = members.decode_slots({ row })

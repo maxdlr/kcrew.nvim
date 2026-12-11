@@ -27,6 +27,15 @@ describe("kcrew.core.context", function()
 		assert.are.equal("{ a b } {1}", (context.render("{ a b } {1}", {})))
 	end)
 
+	it("denies files under a denied folder, but not a file named like it", function()
+		local patterns = require("kcrew.config").get().send.deny
+		for _, path in ipairs({ ".ssh/config", "/home/me/.ssh/known_hosts", "app/secrets/x.txt", ".aws/credentials_bak" }) do
+			assert.is_true(context.denied(path, patterns), path)
+		end
+		assert.is_false(context.denied("docs/secrets", patterns))
+		assert.is_false(context.denied("src/secretsmanager.lua", patterns))
+	end)
+
 	it("denies the files that may hold secrets, whatever the folder", function()
 		local patterns = require("kcrew.config").get().send.deny
 		for _, path in ipairs({ ".env", "app/.env.local", "certs/server.pem", "k/id_rsa", "credentials.json", ".npmrc" }) do
@@ -101,7 +110,7 @@ describe("kcrew.ui.send", function()
 
 	it("composes the file path alone, and the diagnostics of the buffer", function()
 		local buf = edit("mod.lua")
-		assert.are.equal("File: mod.lua\n", send.compose(buf, "file"))
+		assert.are.equal("@mod.lua\n", send.compose(buf, "file"))
 		local namespace = vim.api.nvim_create_namespace("kcrew_test")
 		vim.diagnostic.set(namespace, buf, { { lnum = 0, col = 6, severity = 1, message = "unused", source = "t" } })
 		local text = send.compose(buf, "diagnostics")
@@ -144,7 +153,7 @@ describe("kcrew.ui.send", function()
 		edit("mod.lua")
 		send.run("file", "mate")
 		assert.is_false(sent)
-		assert.are.same({ "File: mod.lua", "" }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+		assert.are.same({ "@mod.lua", "" }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
 		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("bot/mate/input", 1, true))
 	end)
 
@@ -158,7 +167,7 @@ describe("kcrew.ui.send", function()
 		send.run("file", "mate")
 		local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 		assert.are.equal("my question", lines[1])
-		assert.is_truthy(vim.tbl_contains(lines, "File: mod.lua"))
+		assert.is_truthy(vim.tbl_contains(lines, "@mod.lua"))
 	end)
 
 	it("reports an unknown kind and does nothing else", function()
@@ -184,6 +193,34 @@ describe("kcrew.ui.send", function()
 		assert.are.equal("Send to which bot?", prompt)
 	end)
 
+	it("goes to the last bot used when none is given, and to the picker when there is none", function()
+		require("kcrew.ui.chat").open = function() end
+		require("kcrew.ui.chat").last_slug = "mate"
+		edit("mod.lua")
+		send.run("file")
+		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("bot/mate/input", 1, true))
+	end)
+
+	it("send_file() sends the file, or the selected lines in Visual mode, to the last bot", function()
+		require("kcrew.ui.chat").open = function() end
+		require("kcrew.ui.chat").last_slug = "mate"
+		edit("mod.lua")
+		require("kcrew").send_file()
+		assert.are.same({ "@mod.lua", "" }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+		vim.cmd("silent! %bwipeout!")
+		edit("mod.lua")
+		vim.cmd("normal! Vj")
+		require("kcrew").send_file()
+		assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("mod.lua:1-2", 1, true))
+	end)
+
+	it("send_file() refuses a denied file", function()
+		require("kcrew.ui.chat").last_slug = "mate"
+		edit(".env")
+		require("kcrew").send_file()
+		assert.is_truthy(notified[1].message:find("send.deny", 1, true))
+	end)
+
 	it("runs from the :Kcrew command with a range, and defaults to the file without one", function()
 		vim.g.loaded_kcrew = nil
 		pcall(vim.api.nvim_del_user_command, "Kcrew")
@@ -195,7 +232,7 @@ describe("kcrew.ui.send", function()
 		vim.cmd("silent! %bwipeout!")
 		edit("mod.lua")
 		vim.cmd("Kcrew send mate")
-		assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("File: mod.lua", 1, true))
+		assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("@mod.lua", 1, true))
 	end)
 
 	it("completes @ with the project files, never the denied ones", function()

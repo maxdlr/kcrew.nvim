@@ -2,6 +2,7 @@ local client = require("kcrew.gateway.client")
 local approvals = require("kcrew.api.approvals")
 local errors = require("kcrew.gateway.errors")
 local log = require("kcrew.log")
+local sessions = require("kcrew.api.sessions")
 
 local M = {}
 
@@ -23,6 +24,7 @@ local M = {}
 
 ---@class KcrewSlotState
 ---@field running boolean
+---@field dm boolean True for the pinned chat of a bot, false for a conversation of its own
 ---@field pending_approval boolean
 ---@field needs_input boolean
 ---@field unread boolean
@@ -98,6 +100,7 @@ function M.decode_slots(payload)
 		if type(row) == "table" and type(row.key) == "string" and row.key ~= "" then
 			slots[row.key] = {
 				running = row.running == true,
+				dm = sessions.is_dm(row),
 				pending_approval = row.pending_approval == true,
 				needs_input = row.needs_input == true,
 				unread = text(row.unread_ts) ~= "",

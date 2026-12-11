@@ -501,13 +501,14 @@ describe("kcrew.ui.chat", function()
 	end)
 
 	describe("decisions", function()
-		local chats, decided
+		local chats, decided, decided_for
 
 		before_each(function()
 			chats = require("kcrew.core.chats")
 			decided = {}
-			chats.decide = function(slug, action, cb)
+			chats.decide = function(slug, action, cb, expected)
 				table.insert(decided, { slug, action })
+				decided_for = expected
 				cb(true)
 			end
 		end)
@@ -553,6 +554,23 @@ describe("kcrew.ui.chat", function()
 			assert.are.equal("Refuse", menu.items[1].label)
 			menu.items[2].action()
 			assert.are.same({ { "mate", "approved" } }, decided)
+			package.loaded["honcho"] = nil
+		end)
+
+		it("binds the approval the destructive menu was opened for", function()
+			open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("rm -rf build") })
+			local menu
+			package.loaded["honcho"] = {
+				menu = function(_, items)
+					menu = items
+				end,
+			}
+			vim.api.nvim_feedkeys("ga", "x", false)
+			local other = vim.tbl_extend("force", approval("rm -rf dist"), { request_id = "9" })
+			chats.apply_slot(chats.get("mate"), { approval = other })
+			menu[2].action()
+			assert.are.equal("4", decided_for)
 			package.loaded["honcho"] = nil
 		end)
 
@@ -698,6 +716,49 @@ describe("kcrew.ui.chat", function()
 			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ui.NAMESPACE, 0, -1, { details = true })) do
 				assert.is_nil(mark[4].sign_text)
 			end
+		end)
+	end)
+	describe("markdown", function()
+		local sample = "| name | n |\n|---|---|\n| a | 12345 |\n\n```lua\nlocal x = 1\n```"
+
+		---@param buf integer
+		---@param row integer 0-based
+		---@param col integer
+		---@return string[]
+		local function captures(buf, row, col)
+			vim.treesitter.get_parser(buf, "markdown"):parse(true)
+			return vim.tbl_map(function(item)
+				return item.lang .. ":" .. item.capture
+			end, vim.treesitter.get_captures_at_pos(buf, row, col))
+		end
+
+		before_each(function()
+			replies = { page({ "# not a title", sample }) }
+		end)
+
+		it("aligns a table and highlights a code block of the answer, and keeps both when it is rewritten", function()
+			local buf = open()
+			local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+			assert.are.equal("| name | n     |", lines[5])
+			assert.are.equal("| a    | 12345 |", lines[7])
+			assert.is_truthy(vim.tbl_contains(captures(buf, 4, 0), "markdown:punctuation.special"))
+			assert.is_truthy(vim.tbl_contains(captures(buf, 9, 0), "lua:keyword"))
+			ui.render(buf)
+			ui.render(buf)
+			assert.are.equal("| name | n     |", vim.api.nvim_buf_get_lines(buf, 4, 5, false)[1])
+			assert.is_truthy(vim.tbl_contains(captures(buf, 9, 0), "lua:keyword"))
+		end)
+
+		it("reads only the answers of the bot as markdown", function()
+			local buf = open()
+			assert.are.same({}, captures(buf, 1, 4))
+		end)
+
+		it("keeps the text and the whole-buffer highlight of before when it is off", function()
+			require("kcrew.config").get().chat.markdown = false
+			local buf = open()
+			assert.are.equal("|---|---|", vim.api.nvim_buf_get_lines(buf, 5, 6, false)[1])
+			assert.is_truthy(vim.tbl_contains(captures(buf, 1, 4), "markdown:markup.heading.1"))
 		end)
 	end)
 end)
