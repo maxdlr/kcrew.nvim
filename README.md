@@ -1,0 +1,2 @@
+# kcrew.nvim
+kirocrew plugin
