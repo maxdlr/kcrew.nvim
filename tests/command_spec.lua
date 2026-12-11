@@ -2,7 +2,7 @@ local helpers = require("tests.helpers")
 local support = require("tests.support")
 
 describe(":Kcrew", function()
-	local notified, restore, instance, gateway
+	local notified, restore, instance, gateway, launched
 
 	before_each(function()
 		helpers.unload({ "kcrew" })
@@ -20,6 +20,12 @@ describe(":Kcrew", function()
 		instance.authenticate = function(cb)
 			cb(true)
 		end
+		launched = 0
+		require("kcrew.api.app").launch = function(cb)
+			launched = launched + 1
+			gateway.offline = false
+			cb(true)
+		end
 		notified, restore = helpers.capture_notifications()
 	end)
 
@@ -33,14 +39,54 @@ describe(":Kcrew", function()
 		end)
 	end
 
-	it("defaults to the status subcommand and reports an offline gateway", function()
+	it("reports an offline gateway when the app cannot be started", function()
 		gateway.offline = true
-		vim.cmd("Kcrew")
+		require("kcrew.config").setup({ app = { autostart = false } })
+		vim.cmd("Kcrew status")
 		wait_for_notification()
 		assert.are.equal(1, #notified)
 		assert.are.equal("Kcrew · Status", notified[1].title)
 		assert.is_truthy(notified[1].message:find("Offline", 1, true))
 		assert.is_truthy(notified[1].message:find("127.0.0.1:5476", 1, true))
+		assert.are.equal(0, launched)
+	end)
+
+	it("starts the app when the gateway is offline, then reports the status", function()
+		gateway.offline = true
+		vim.cmd("Kcrew status")
+		support.wait(function()
+			return vim.tbl_contains(
+				vim.tbl_map(function(n)
+					return n.title
+				end, notified),
+				"Kcrew · Status"
+			)
+		end)
+		assert.are.equal(1, launched)
+		assert.is_truthy(notified[#notified].message:find("Online", 1, true))
+	end)
+
+	it("opens the launcher menu when given no subcommand", function()
+		local shown
+		package.loaded["honcho"] = {
+			menu = function(title, items)
+				shown = { title = title, items = items }
+			end,
+		}
+		vim.cmd("Kcrew")
+		support.wait(function()
+			return shown ~= nil
+		end)
+		package.loaded["honcho"] = nil
+		assert.are.equal("Kcrew", shown.title)
+		assert.are.equal(0, launched)
+	end)
+
+	it("does not start the app for subcommands that do not need the gateway", function()
+		gateway.offline = true
+		vim.cmd("Kcrew log")
+		vim.cmd("Kcrew mute off")
+		assert.are.equal(0, launched)
 	end)
 
 	it("reports the gateway version when it is online, in a single notification", function()
@@ -78,10 +124,21 @@ describe(":Kcrew", function()
 
 	it("completes the subcommands", function()
 		local completion = vim.fn.getcompletion("Kcrew ", "cmdline")
-		assert.are.same(
-			{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar", "send", "mute" },
-			completion
-		)
+		assert.are.same({
+			"status",
+			"log",
+			"bots",
+			"chat",
+			"input",
+			"stop",
+			"next",
+			"prev",
+			"attention",
+			"sidebar",
+			"send",
+			"mute",
+			"menu",
+		}, completion)
 	end)
 
 	it("tells the user when there is no bot to write to or stop", function()

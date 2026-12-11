@@ -62,4 +62,62 @@ describe("kcrew.api.app", function()
 		local _, err = open("mate")
 		assert.are.equal("E_CLI", err.code)
 	end)
+
+	describe("launch", function()
+		local commands, exit
+
+		before_each(function()
+			commands = {}
+			exit = { code = 0, stderr = "" }
+			app.sysname = function()
+				return "Darwin"
+			end
+			app.system = function(cmd, _, on_exit)
+				table.insert(commands, cmd)
+				on_exit(exit)
+			end
+		end)
+
+		---@return boolean? ok
+		---@return KcrewGatewayError? err
+		local function launch()
+			local done, ok, err = false, nil, nil
+			app.launch(function(o, e)
+				done, ok, err = true, o, e
+			end)
+			support.wait(function()
+				return done
+			end)
+			return ok, err
+		end
+
+		it("opens the app by bundle id on macOS", function()
+			assert.is_true((launch()))
+			assert.are.same({ { "open", "-b", "com.amazon.kiro.crew" } }, commands)
+		end)
+
+		it("reports why the app could not be started", function()
+			exit = { code = 1, stderr = "no such app\n" }
+			local _, err = launch()
+			assert.are.equal("E_CLI", err.code)
+			assert.is_truthy(err.message:find("no such app", 1, true))
+		end)
+
+		it("turns a launcher that raises into E_CLI", function()
+			app.system = function()
+				error("boom")
+			end
+			local _, err = launch()
+			assert.are.equal("E_CLI", err.code)
+		end)
+
+		it("uses the kirocrew:// scheme elsewhere", function()
+			app.sysname = function()
+				return "Linux"
+			end
+			assert.is_true((launch()))
+			assert.are.equal("kirocrew://", opened)
+			assert.are.same({}, commands)
+		end)
+	end)
 end)

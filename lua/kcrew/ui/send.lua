@@ -85,7 +85,9 @@ function M.run(kind, slug, range)
 		return notify("Send", "Nothing was prepared: " .. (err or "unknown error"), vim.log.levels.WARN)
 	end
 	if slug then
-		return hand_over(slug, text)
+		return require("kcrew.core.starter").ensure(function()
+			hand_over(slug, text)
+		end)
 	end
 	local function choose()
 		local list = bots.ordered()
@@ -103,14 +105,16 @@ function M.run(kind, slug, range)
 			end
 		end)
 	end
-	if #bots.list() > 0 then
-		return choose()
-	end
-	bots.refresh(function(_, message)
-		if message then
-			return notify("Send", message, vim.log.levels.WARN)
+	require("kcrew.core.starter").ensure(function()
+		if #bots.list() > 0 then
+			return choose()
 		end
-		choose()
+		bots.refresh(function(_, message)
+			if message then
+				return notify("Send", message, vim.log.levels.WARN)
+			end
+			choose()
+		end)
 	end)
 end
 

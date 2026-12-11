@@ -534,73 +534,100 @@ local function dismiss(slug)
 	end)
 end
 
+---@param lines string[]
+---@param span KcrewSpan?
+---@return boolean
+local function has_references(lines, span)
+	if not span then
+		return false
+	end
+	for _, line in ipairs(vim.list_slice(lines, span.first, span.last)) do
+		for _, ref in ipairs(refs.extract(line)) do
+			if refs.resolve(ref.path, vim.fn.getcwd()) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 ---@param buf integer
 local function menu(buf)
 	local view = view_of(buf)
-	local span, message = message_at(buf)
-	if not view or not span or not message then
+	if not view then
 		return
 	end
+	local slug = view.slug
+	local chat = chats.get(slug)
+	local span, message = message_at(buf)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local cursor = vim.fn.line(".")
 	local block
-	for _, candidate in ipairs(render.code_blocks(lines, span.first, span.last)) do
-		if cursor >= candidate.first - 1 and cursor <= candidate.last + 1 then
-			block = candidate
+	if span then
+		for _, candidate in ipairs(render.code_blocks(lines, span.first, span.last)) do
+			if cursor >= candidate.first - 1 and cursor <= candidate.last + 1 then
+				block = candidate
+			end
 		end
 	end
 	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
-	local readable = ref and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil
-	require("honcho").menu(bot_name(view.slug), {
-		{
-			label = "Copy the message",
-			desc = message.role,
-			action = function()
+	local menus = require("kcrew.ui.menus")
+	local ctx = {
+		approval = chat.approval ~= nil,
+		destructive = chat.approval ~= nil and chats.needs_confirmation(chat),
+		question = chat.question ~= nil,
+		busy = chats.busy(slug),
+		message = message and message.role or nil,
+		block = block ~= nil,
+		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
+		refs = has_references(lines, span),
+		nav = menus.nav_context(slug, true),
+	}
+	local actions = {
+		approve = function()
+			approve(slug)
+		end,
+		refuse = function()
+			decide(slug, "rejected")
+		end,
+		always = function()
+			always_allow(slug)
+		end,
+		answer = function()
+			answer(slug)
+		end,
+		dismiss = function()
+			dismiss(slug)
+		end,
+		stop = function()
+			M.stop(slug)
+		end,
+		open_ref = open_ref,
+		copy_block = function()
+			copy(table.concat(vim.list_slice(lines, block.first, block.last), "\n"), "the code block")
+		end,
+		scratch = function()
+			open_scratch(lines, block.first, block.last)
+		end,
+		copy_message = function()
+			if message then
 				copy(message.tool and message.tool.title or message.text, "the message")
-			end,
-		},
-		{
-			label = "Copy the code block",
-			disabled = not block and "no code block here" or false,
-			action = function()
-				copy(table.concat(vim.list_slice(lines, block.first, block.last), "\n"), "the code block")
-			end,
-		},
-		{
-			label = "Open the code block in a scratch buffer",
-			disabled = not block and "no code block here" or false,
-			action = function()
-				open_scratch(lines, block.first, block.last)
-			end,
-		},
-		{
-			label = "List the file references (quickfix)",
-			action = function()
-				references_to_quickfix(buf)
-			end,
-		},
-		{
-			label = "Open the file reference",
-			disabled = not readable and "no readable file reference under the cursor" or false,
-			action = function()
-				open_ref()
-			end,
-		},
-		{
-			label = "Open in the app",
-			desc = "opens the bot in the app",
-			action = function()
-				open_in_app(buf)
-			end,
-		},
-		{
-			label = "Start from a clean context",
-			desc = "asks for confirmation",
-			action = function()
-				fresh_start(view.slug)
-			end,
-		},
-	})
+			end
+		end,
+		list_refs = function()
+			references_to_quickfix(buf)
+		end,
+		write = function()
+			require("kcrew.ui.input").open(slug)
+		end,
+		open_in_app = function()
+			open_in_app(buf)
+		end,
+		fresh_start = function()
+			fresh_start(slug)
+		end,
+	}
+	require("honcho").menu(bot_name(slug), menus.chat_items(ctx, actions))
 end
 
 ---@param buf integer

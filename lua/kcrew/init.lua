@@ -2,8 +2,34 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
-M.SUBCOMMANDS =
-	{ "status", "log", "bots", "chat", "input", "stop", "next", "prev", "attention", "sidebar", "send", "mute" }
+M.SUBCOMMANDS = {
+	"status",
+	"log",
+	"bots",
+	"chat",
+	"input",
+	"stop",
+	"next",
+	"prev",
+	"attention",
+	"sidebar",
+	"send",
+	"mute",
+	"menu",
+}
+
+---@type table<string, boolean> Subcommands that talk to the gateway: they start the app when it is not running
+local NEEDS_GATEWAY = {
+	status = true,
+	bots = true,
+	chat = true,
+	input = true,
+	next = true,
+	prev = true,
+	attention = true,
+	sidebar = true,
+	menu = true,
+}
 
 ---@param opts table?
 ---@return string[] errors
@@ -33,6 +59,10 @@ end
 
 function M.bots()
 	require("kcrew.ui.bots").open()
+end
+
+function M.menu()
+	require("kcrew.ui.menus").open_launcher()
 end
 
 ---@param slug string? Bot to open; defaults to the last one used, then `default_bot`, then the picker
@@ -184,7 +214,7 @@ end
 function M.command(args, range)
 	local name, rest = vim.trim(args or ""):match("^(%S*)%s*(.*)$")
 	if name == "" then
-		name = "status"
+		name = "menu"
 	end
 	if not vim.tbl_contains(M.SUBCOMMANDS, name) then
 		notify(
@@ -194,7 +224,13 @@ function M.command(args, range)
 		)
 		return
 	end
-	M[name](rest ~= "" and rest or nil, range)
+	local function run()
+		M[name](rest ~= "" and rest or nil, range)
+	end
+	if NEEDS_GATEWAY[name] then
+		return require("kcrew.core.starter").ensure(run)
+	end
+	run()
 end
 
 return M

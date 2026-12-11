@@ -15,6 +15,10 @@ local notify = require("kcrew.notify").notify
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
 ---@field signs boolean A colored mark in the gutter at the start of each message
 
+---@class KcrewAppConfig
+---@field autostart boolean Start the Kiro Crew app when a command needs the gateway and it is not running
+---@field start_timeout_ms integer How long to wait for the gateway after starting the app
+
 ---@class KcrewApprovalConfig
 ---@field confirm string[] Lua patterns: a tool call that matches asks for a second confirmation before it is approved
 
@@ -38,6 +42,7 @@ local notify = require("kcrew.notify").notify
 ---@field default_bot string?
 ---@field history KcrewHistoryConfig
 ---@field chat KcrewChatConfig
+---@field app KcrewAppConfig
 ---@field approval KcrewApprovalConfig
 ---@field send KcrewSendConfig
 ---@field notify KcrewNotifyConfig
@@ -67,6 +72,7 @@ local defaults = {
 		relativenumber = true,
 		signs = true,
 	},
+	app = { autostart = true, start_timeout_ms = 30000 },
 	approval = {
 		confirm = {
 			"%f[%w]rm%s",
@@ -157,6 +163,8 @@ end
 
 ---@type table<string, KcrewRule>
 local SCHEMA = {
+	["app.autostart"] = kind("boolean"),
+	["app.start_timeout_ms"] = integer(1000, 300000),
 	["approval.confirm"] = text_list(),
 	["send.deny"] = text_list(),
 	["send.templates.selection"] = text(),

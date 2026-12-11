@@ -88,6 +88,60 @@ describe("kcrew.ui.chat", function()
 		assert.is_false(vim.bo[buf].modified)
 	end)
 
+	describe("<CR> menu", function()
+		---@return string[] labels
+		local function menu_labels()
+			local shown
+			package.loaded["honcho"] = {
+				menu = function(_, items)
+					shown = items
+				end,
+			}
+			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+			package.loaded["honcho"] = nil
+			assert.is_truthy(shown)
+			for _, item in ipairs(shown) do
+				assert.is_nil(item.disabled, item.label)
+			end
+			return vim.tbl_map(function(item)
+				return item.label
+			end, shown)
+		end
+
+		it("offers the code block actions only with the cursor in a code block", function()
+			local buf = open()
+			local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+			local code
+			for number, line in ipairs(lines) do
+				if line:find("print(1)", 1, true) then
+					code = number
+				end
+			end
+			vim.api.nvim_win_set_cursor(0, { 1, 0 })
+			assert.is_false(vim.tbl_contains(menu_labels(), "Copy the code block"))
+			vim.api.nvim_win_set_cursor(0, { code, 0 })
+			local list = menu_labels()
+			assert.is_true(vim.tbl_contains(list, "Copy the code block"))
+			assert.are.equal("Copy the code block", list[1])
+		end)
+
+		it("holds the navigation and the write action of the chat", function()
+			open()
+			local list = menu_labels()
+			assert.is_true(vim.tbl_contains(list, "Write a message"))
+			assert.is_true(vim.tbl_contains(list, "Bot list (sidebar)"))
+			assert.is_true(vim.tbl_contains(list, "Mute notifications"))
+		end)
+
+		it("still opens when the chat has no message", function()
+			replies = { page({}) }
+			open()
+			local list = menu_labels()
+			assert.is_true(vim.tbl_contains(list, "Write a message"))
+			assert.is_false(vim.tbl_contains(list, "Copy the message"))
+		end)
+	end)
+
 	it("puts the cursor on the last line the first time", function()
 		open()
 		assert.are.equal(vim.fn.line("$"), vim.fn.line("."))
