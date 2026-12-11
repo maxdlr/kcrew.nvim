@@ -548,6 +548,20 @@ describe("kcrew.core.chats", function()
 			assert.is_true(chats.needs_confirmation(chats.get("mate")))
 		end)
 
+		it("asks for confirmation when a tool writes outside the project", function()
+			chats.apply_slot(chats.get("mate"), {
+				approval = {
+					tool = "Write",
+					input = vim.json.encode({ path = "/etc/hosts", content = "x" }),
+					kind = "",
+					request_id = "6",
+					request_mid = "",
+					origin = "native",
+				},
+			})
+			assert.is_true(chats.needs_confirmation(chats.get("mate")))
+		end)
+
 		it("announces a pending approval and its disappearance on the bus", function()
 			local seen = 0
 			require("kcrew.core.bus").on("chat:updated", function()

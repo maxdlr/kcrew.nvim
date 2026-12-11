@@ -420,6 +420,39 @@ describe("kcrew.ui.chat", function()
 			package.loaded["honcho"] = nil
 		end)
 
+		it("asks for a separate confirmation before always allowing a command, Cancel first", function()
+			open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
+			local menu
+			package.loaded["honcho"] = {
+				menu = function(title, items)
+					menu = { title = title, items = items }
+				end,
+			}
+			vim.api.nvim_feedkeys("gA", "x", false)
+			assert.are.same({}, decided)
+			assert.are.equal("Cancel", menu.items[1].label)
+			menu.items[2].action()
+			assert.are.same({ { "mate", "trust_command" } }, decided)
+			package.loaded["honcho"] = nil
+		end)
+
+		it("never offers to always allow a destructive command", function()
+			open()
+			chats.apply_slot(chats.get("mate"), { approval = approval("rm -rf build") })
+			local offered = false
+			package.loaded["honcho"] = {
+				menu = function()
+					offered = true
+				end,
+			}
+			vim.api.nvim_feedkeys("gA", "x", false)
+			assert.is_false(offered)
+			assert.are.same({}, decided)
+			assert.is_truthy(notified[#notified].message:find("never for good", 1, true))
+			package.loaded["honcho"] = nil
+		end)
+
 		it("says so when ga is pressed with nothing pending", function()
 			open()
 			vim.api.nvim_feedkeys("ga", "x", false)
@@ -492,5 +525,43 @@ describe("kcrew.ui.chat", function()
 		vim.api.nvim_win_set_cursor(0, { 2, 0 })
 		vim.cmd("normal gQ")
 		assert.is_truthy(notified[#notified].message:find("No readable file reference", 1, true))
+	end)
+
+	describe("gutter", function()
+		it("shows line numbers, relative ones, and a sign column by default", function()
+			open()
+			assert.is_true(vim.wo.number)
+			assert.is_true(vim.wo.relativenumber)
+			assert.are.equal("yes:1", vim.wo.signcolumn)
+		end)
+
+		it("follows the options", function()
+			require("kcrew.config").get().chat.number = false
+			require("kcrew.config").get().chat.relativenumber = false
+			require("kcrew.config").get().chat.signs = false
+			open()
+			assert.is_false(vim.wo.number)
+			assert.is_false(vim.wo.relativenumber)
+			assert.are.equal("no", vim.wo.signcolumn)
+		end)
+
+		it("puts a colored mark at the start of each message", function()
+			local buf = open()
+			local marks = vim.api.nvim_buf_get_extmarks(buf, ui.NAMESPACE, 0, -1, { details = true })
+			local signs = vim.tbl_filter(function(mark)
+				return mark[4].sign_text ~= nil
+			end, marks)
+			assert.are.equal(3, #signs)
+			assert.are.equal("KcrewUser", signs[1][4].sign_hl_group)
+			assert.are.equal("KcrewBot", signs[2][4].sign_hl_group)
+		end)
+
+		it("draws no mark when signs are off", function()
+			require("kcrew.config").get().chat.signs = false
+			local buf = open()
+			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ui.NAMESPACE, 0, -1, { details = true })) do
+				assert.is_nil(mark[4].sign_text)
+			end
+		end)
 	end)
 end)

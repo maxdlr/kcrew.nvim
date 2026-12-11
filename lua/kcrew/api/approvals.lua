@@ -64,9 +64,50 @@ function M.is_destructive(approval, patterns)
 	return false
 end
 
+local WRITE_KEYS = { "content", "text", "new_str", "old_str", "new_string", "old_string", "file_text", "insert_line" }
+local PATH_KEYS = { "path", "file_path", "filePath", "filename" }
+
+---@param approval KcrewApproval
+---@param roots string[] Folders a write is expected to stay in (the bot's folder, the editor's project)
+---@return boolean True when a file-writing tool targets a path outside every root
+function M.writes_outside(approval, roots)
+	local ok, data = pcall(vim.json.decode, approval.input)
+	if not ok or type(data) ~= "table" then
+		return false
+	end
+	local writes = false
+	for _, key in ipairs(WRITE_KEYS) do
+		if data[key] ~= nil then
+			writes = true
+		end
+	end
+	if not writes then
+		return false
+	end
+	local all = vim.list_slice(roots)
+	if type(data.cwd) == "string" and data.cwd ~= "" then
+		table.insert(all, data.cwd)
+	end
+	for _, key in ipairs(PATH_KEYS) do
+		local path = data[key]
+		if type(path) == "string" and path ~= "" then
+			local base = all[1] or ""
+			local absolute = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(base, path))
+			for _, root in ipairs(all) do
+				local normalized = vim.fs.normalize(root)
+				if absolute == normalized or vim.startswith(absolute, normalized .. "/") then
+					return false
+				end
+			end
+			return true
+		end
+	end
+	return false
+end
+
 ---@param slot_key string
 ---@param request_id string
----@param action "approved"|"rejected"
+---@param action "approved"|"rejected"|"trust_command"
 ---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
 function M.decide(slot_key, request_id, action, cb)
 	local encoded = slot_key:gsub("[^%w%-%._~]", function(char)

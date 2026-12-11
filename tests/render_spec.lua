@@ -200,7 +200,7 @@ describe("kcrew.ui.render", function()
 			local text = table.concat(out.lines, "\n")
 			assert.is_truthy(text:find("▌ Approval needed · touch x", 1, true))
 			assert.is_truthy(text:find("    touch x", 1, true))
-			assert.is_truthy(text:find("ga approve · gd refuse", 1, true))
+			assert.is_truthy(text:find("ga approve · gd refuse · gA always allow", 1, true))
 			assert.are.equal(1, #out.index)
 		end)
 

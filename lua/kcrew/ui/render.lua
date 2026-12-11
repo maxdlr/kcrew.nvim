@@ -186,7 +186,7 @@ local function push_approval(builder, approval)
 	if input ~= "" then
 		push(builder, "    " .. format.truncate(input, INPUT_WIDTH), "KcrewToolDetail")
 	end
-	push(builder, "  ga approve · gd refuse · go open in the app", "KcrewNotice")
+	push(builder, "  ga approve · gd refuse · gA always allow · go open in the app", "KcrewNotice")
 end
 
 ---@param builder KcrewBuilder

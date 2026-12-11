@@ -67,6 +67,34 @@ describe("approvals and questions (api)", function()
 		end)
 	end)
 
+	describe("approvals.writes_outside", function()
+		local function write(path, extra)
+			return {
+				tool = "Write",
+				input = vim.json.encode(vim.tbl_extend("force", { path = path, content = "x" }, extra or {})),
+			}
+		end
+
+		it("lets a write inside the roots through, relative or absolute", function()
+			assert.is_false(approvals.writes_outside(write("src/a.lua"), { "/work/project" }))
+			assert.is_false(approvals.writes_outside(write("/work/project/src/a.lua"), { "/work/project" }))
+			assert.is_false(approvals.writes_outside(write("/bot/ws/n.md", { cwd = "/bot/ws" }), { "/work/project" }))
+		end)
+
+		it("flags a write outside every root, including a `..` escape", function()
+			assert.is_true(approvals.writes_outside(write("/etc/hosts"), { "/work/project" }))
+			assert.is_true(approvals.writes_outside(write("../other/a.lua"), { "/work/project" }))
+			assert.is_true(approvals.writes_outside(write("/work/project-evil/a"), { "/work/project" }))
+		end)
+
+		it("ignores tools that only read, and inputs it cannot read", function()
+			assert.is_false(
+				approvals.writes_outside({ tool = "Read", input = vim.json.encode({ path = "/etc/hosts" }) }, { "/w" })
+			)
+			assert.is_false(approvals.writes_outside({ tool = "x", input = "not json" }, { "/w" }))
+		end)
+	end)
+
 	describe("approvals.decide", function()
 		it("posts the minimal body verified against the gateway", function()
 			local ok

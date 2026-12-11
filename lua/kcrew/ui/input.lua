@@ -180,7 +180,7 @@ function M.open(slug, opts)
 		opts.linebreak = true
 		opts.number = false
 		opts.relativenumber = false
-		opts.signcolumn = "no"
+		opts.signcolumn = require("kcrew.config").get().chat.signs and "yes:1" or "no"
 		opts.winfixheight = true
 	end
 	local last = vim.api.nvim_buf_line_count(buf)

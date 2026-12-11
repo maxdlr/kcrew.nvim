@@ -23,6 +23,15 @@ function M.ago(now, timestamp)
 	return string.format("%d d", math.floor(seconds / 86400))
 end
 
+---@param seconds integer
+---@return string
+function M.elapsed(seconds)
+	if seconds < 60 then
+		return string.format("%ds", seconds)
+	end
+	return string.format("%dm %02ds", math.floor(seconds / 60), seconds % 60)
+end
+
 ---@param value string
 ---@param width integer Display columns
 ---@return string

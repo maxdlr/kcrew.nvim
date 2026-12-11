@@ -27,13 +27,15 @@ local M = {}
 ---@field grace integer Reads still made after a send even if the bot looks idle
 ---@field failures integer Consecutive failed background reads
 ---@field visible (fun(): boolean)? Tells whether a window shows the chat
----@field stream { gen: string, seq: integer, parts: string[] }? Answer being streamed by the WebSocket
+---@field stream { gen: string, seq: integer, parts: string[], last: number? }? Answer being streamed by the WebSocket
 ---@field activity string? What the bot says it is doing ("Thinking…")
 ---@field sent { text: string, at: integer }[] Messages sent from here, to tell them from those of other clients
 ---@field foreign table<string, boolean> Identities of user messages sent from another client
 ---@field approval KcrewApproval? Tool call waiting for the user
 ---@field question KcrewQuestionCard? Question waiting for the user
 ---@field deciding boolean A decision is being sent
+---@field tool { id: string, title: string }? Tool call running right now (from the live frames)
+---@field turn_started number? Seconds (monotonic) when the current turn began, for the elapsed time
 
 ---@type table<string, KcrewChat>
 local chats = {}
@@ -130,6 +132,69 @@ local function ensure_watch(slug)
 	})
 end
 
+---@alias KcrewPhaseKind "sending"|"waiting"|"thinking"|"writing"|"tool"|"approval"|"question"|"stopping"
+
+---@class KcrewPhase
+---@field kind KcrewPhaseKind
+---@field label string
+---@field elapsed integer? Seconds since the turn began
+
+---@return number Seconds since boot
+local function clock()
+	return vim.uv.hrtime() / 1e9
+end
+
+M.clock = clock
+
+---@param chat KcrewChat
+function M.begin_turn(chat)
+	if not chat.turn_started then
+		chat.turn_started = clock()
+	end
+end
+
+---What the bot is doing right now, for the loading indicator. Nil when nothing is going on.
+---@param chat KcrewChat
+---@return KcrewPhase?
+function M.phase(chat)
+	local active = chat.running or chat.grace > 0 or chat.sending
+	if not active and not chat.approval and not chat.question then
+		chat.turn_started = nil
+		return nil
+	end
+	M.begin_turn(chat)
+	local elapsed = chat.turn_started and math.floor(clock() - chat.turn_started) or nil
+	local function phase(kind, label)
+		return { kind = kind, label = label, elapsed = elapsed }
+	end
+	if chat.sending then
+		return phase("sending", "Sending…")
+	end
+	if chat.receipt == "stopping…" then
+		return phase("stopping", "Stopping…")
+	end
+	if chat.approval then
+		return phase("approval", "Waiting for your approval")
+	end
+	if chat.question then
+		return phase("question", "Waiting for your answer")
+	end
+	if chat.tool then
+		return phase("tool", "Running " .. chat.tool.title)
+	end
+	local stream = chat.stream
+	if stream and #stream.parts > 0 and clock() - (stream.last or 0) < 2 then
+		return phase("writing", "Writing…")
+	end
+	if chat.activity and chat.activity ~= "" then
+		return phase("thinking", chat.activity)
+	end
+	if chat.running then
+		return phase("thinking", "Thinking…")
+	end
+	return phase("waiting", "Waiting for the bot…")
+end
+
 ---@param slug string
 ---@param visible fun(): boolean Tells whether a window shows the chat (slow cadence when not)
 function M.follow(slug, visible)
@@ -197,15 +262,19 @@ function M.stream_chunk(chat, gen, seq, content)
 		return
 	end
 	stream.seq = seq
+	stream.last = clock()
 	table.insert(stream.parts, content)
 	chat.running = true
 	chat.grace = 0
+	chat.tool = nil
+	M.begin_turn(chat)
 end
 
 ---@param chat KcrewChat
 function M.stream_end(chat)
 	chat.stream = nil
 	chat.activity = nil
+	chat.tool = nil
 end
 
 ---@param chat KcrewChat
@@ -293,7 +362,7 @@ function M.sync_pending(slug, cb)
 end
 
 ---@param slug string
----@param action "approved"|"rejected"
+---@param action "approved"|"rejected"|"trust_command"
 ---@param cb fun(ok: boolean, message: string?)
 function M.decide(slug, action, cb)
 	local chat = M.get(slug)
@@ -327,7 +396,11 @@ end
 ---@param chat KcrewChat
 ---@return boolean
 function M.needs_confirmation(chat)
-	return chat.approval ~= nil and approvals.is_destructive(chat.approval, config.get().approval.confirm)
+	if not chat.approval then
+		return false
+	end
+	return approvals.is_destructive(chat.approval, config.get().approval.confirm)
+		or approvals.writes_outside(chat.approval, { vim.fn.getcwd() })
 end
 
 ---@param slug string
@@ -540,6 +613,7 @@ function M.send(slug, text, cb)
 		return cb(false, "this gateway version is read-only for kcrew: nothing was sent")
 	end
 	chat.sending = true
+	M.begin_turn(chat)
 	set_receipt(chat, "sending…")
 	local entry = { text = vim.trim(text), at = os.time() }
 	table.insert(chat.sent, entry)
@@ -578,6 +652,7 @@ end
 ---@param slug string
 function M.turn_done(slug)
 	local chat = M.get(slug)
+	chat.turn_started = nil
 	chat.running = false
 	chat.grace = 0
 	M.stream_end(chat)

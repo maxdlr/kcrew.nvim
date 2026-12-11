@@ -21,6 +21,13 @@ M.last_slug = nil
 ---@field loading_older boolean
 ---@field unseen boolean? New content arrived while the reader was not at the bottom
 
+---@type table<string, string> Highlight of the gutter mark by role
+local SIGN_GROUPS = {
+	user = "KcrewUser",
+	assistant = "KcrewBot",
+	tool = "KcrewTool",
+}
+
 ---@type table<integer, KcrewView>
 local views = {}
 
@@ -189,6 +196,14 @@ function M.render(buf)
 		})
 	end
 	paint_header(buf, view)
+	if require("kcrew.config").get().chat.signs then
+		for _, span in ipairs(rendered.index) do
+			vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, span.first - 1, 0, {
+				sign_text = "▎",
+				sign_hl_group = SIGN_GROUPS[span.role] or "KcrewNotice",
+			})
+		end
+	end
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
 			vim.api.nvim_win_call(win, function()
@@ -405,7 +420,7 @@ local function fresh_start(slug)
 end
 
 ---@param slug string
----@param action "approved"|"rejected"
+---@param action "approved"|"rejected"|"trust_command"
 local function decide(slug, action)
 	chats.decide(slug, action, function(ok, message)
 		if not ok then
@@ -439,6 +454,27 @@ local function approve(slug)
 			end,
 		},
 		{ label = "Decide later", action = function() end },
+	})
+end
+
+---@param slug string
+local function always_allow(slug)
+	local approval = chats.get(slug).approval
+	if not approval then
+		return notify("Chat", "Nothing is waiting for an approval.", vim.log.levels.INFO)
+	end
+	if chats.needs_confirmation(chats.get(slug)) then
+		return notify("Chat", "This looks destructive: it can be approved once (ga), never for good.", vim.log.levels.WARN)
+	end
+	require("honcho").menu("Always allow this command?", {
+		{ label = "Cancel", desc = "nothing is changed", action = function() end },
+		{
+			label = "Always allow",
+			desc = approval.tool,
+			action = function()
+				decide(slug, "trust_command")
+			end,
+		},
 	})
 end
 
@@ -616,9 +652,10 @@ local function apply_window(win)
 	opts.foldenable = true
 	opts.wrap = true
 	opts.linebreak = true
-	opts.number = false
-	opts.relativenumber = false
-	opts.signcolumn = "no"
+	opts.number = config.chat.number
+	opts.relativenumber = config.chat.relativenumber
+	opts.signcolumn = config.chat.signs and "yes:1" or "no"
+	opts.numberwidth = 4
 end
 
 ---@param buf integer
@@ -659,6 +696,7 @@ local function keymaps(buf)
 		end, desc)
 	end
 	slug_map("ga", approve, "approve the tool call")
+	slug_map("gA", always_allow, "always allow this command")
 	slug_map("gd", function(slug)
 		decide(slug, "rejected")
 	end, "refuse the tool call")
@@ -706,6 +744,7 @@ function M.attach(buf, slug)
 	keymaps(buf)
 	require("kcrew.core.live").ensure()
 	require("kcrew.core.presence").start()
+	require("kcrew.ui.activity").start()
 	chats.follow(slug, function()
 		return #vim.fn.win_findbuf(buf) > 0
 	end)
@@ -844,6 +883,17 @@ local function main_window()
 		end
 	end
 	return fallback or current
+end
+
+---@param fn fun(slug: string, win: integer)
+function M.each_window(fn)
+	for buf, view in pairs(views) do
+		if vim.api.nvim_buf_is_valid(buf) then
+			for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+				fn(view.slug, win)
+			end
+		end
+	end
 end
 
 ---@return string? Slug of the chat shown in the current buffer

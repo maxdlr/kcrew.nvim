@@ -11,6 +11,9 @@ local notify = require("kcrew.notify").notify
 ---@field show_thinking boolean
 ---@field follow "auto"|"always"|"never"
 ---@field poll_ms integer
+---@field number boolean Line numbers in the left gutter of a conversation
+---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
+---@field signs boolean A colored mark in the gutter at the start of each message
 
 ---@class KcrewApprovalConfig
 ---@field confirm string[] Lua patterns: a tool call that matches asks for a second confirmation before it is approved
@@ -60,6 +63,9 @@ local defaults = {
 		show_thinking = false,
 		follow = "auto",
 		poll_ms = 1000,
+		number = true,
+		relativenumber = true,
+		signs = true,
 	},
 	approval = {
 		confirm = {
@@ -164,6 +170,9 @@ local SCHEMA = {
 	["chat.show_thinking"] = kind("boolean"),
 	["chat.follow"] = one_of({ "auto", "always", "never" }),
 	["chat.poll_ms"] = integer(250, 60000),
+	["chat.number"] = kind("boolean"),
+	["chat.relativenumber"] = kind("boolean"),
+	["chat.signs"] = kind("boolean"),
 	["notify.reply"] = kind("boolean"),
 	["notify.approval"] = kind("boolean"),
 	["notify.question"] = kind("boolean"),

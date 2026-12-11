@@ -157,7 +157,7 @@ function M.open()
 		opts.winfixwidth = true
 		opts.number = false
 		opts.relativenumber = false
-		opts.signcolumn = "no"
+		opts.signcolumn = require("kcrew.config").get().chat.signs and "yes:1" or "no"
 		opts.wrap = false
 		opts.cursorline = true
 	end

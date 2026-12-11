@@ -173,11 +173,29 @@ end)
 for_chat("chat_status", function(chat, data)
 	if type(data.status) == "string" then
 		chat.activity = data.status
+		chat.running = true
+		bus.emit("chat:phase", chat.slug)
 		bus.emit("chat:receipt", chat.slug)
 	end
 end)
 
-for _, name in ipairs({ "tool_call", "tool_result", "chat_message_update", "chat_segment" }) do
+for_chat("tool_call", function(chat, data)
+	local title = type(data.tool) == "string" and data.tool ~= "" and data.tool:sub(1, 60) or "a tool"
+	chat.tool = { id = tostring(data.tool_call_id), title = title }
+	chat.running = true
+	bus.emit("chat:phase", chat.slug)
+	schedule_refresh(chat.slug)
+end)
+
+for_chat("tool_result", function(chat, data)
+	if data.final == true and chat.tool and chat.tool.id == tostring(data.tool_call_id) then
+		chat.tool = nil
+		bus.emit("chat:phase", chat.slug)
+	end
+	schedule_refresh(chat.slug)
+end)
+
+for _, name in ipairs({ "chat_message_update", "chat_segment" }) do
 	for_chat(name, function(chat)
 		schedule_refresh(chat.slug)
 	end)
