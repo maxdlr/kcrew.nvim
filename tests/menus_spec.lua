@@ -42,23 +42,20 @@ describe("kcrew.ui.menus", function()
 	})
 
 	describe("navigation", function()
-		it("offers only the sidebar and mute with a single bot and nothing waiting", function()
+		it("offers only mute with a single bot and nothing waiting", function()
 			local items = menus.navigation({ cycle = true, bots = 1, waiting = nil, muted = false })
-			assert.are.same({ "Bot list (sidebar)", "Mute notifications" }, labels(items))
+			assert.are.same({ "Mute notifications" }, labels(items))
 		end)
 
 		it("offers next and previous bot from two bots on, and the waiting bot first", function()
 			local items = menus.navigation({ cycle = true, bots = 3, waiting = { display = "Mate" }, muted = false })
-			assert.are.same(
-				{ "Next bot waiting for me", "Next bot", "Previous bot", "Bot list (sidebar)", "Mute notifications" },
-				labels(items)
-			)
+			assert.are.same({ "Next bot waiting for me", "Next bot", "Previous bot", "Mute notifications" }, labels(items))
 			assert.are.equal("Mate", items[1].desc)
 		end)
 
 		it("offers Unmute instead of Mute while muted, never both", function()
 			local items = menus.navigation({ cycle = false, bots = 3, waiting = nil, muted = true })
-			assert.are.same({ "Bot list (sidebar)", "Unmute notifications" }, labels(items))
+			assert.are.same({ "Unmute notifications" }, labels(items))
 		end)
 
 		it("leaves next and previous out when the menu is not about the chat on screen", function()

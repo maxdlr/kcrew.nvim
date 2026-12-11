@@ -3,7 +3,6 @@ local markdown = require("kcrew.ui.markdown")
 
 local M = {}
 
-M.MAX_OUTPUT_LINES = 40
 local INPUT_WIDTH = 160
 local UNKNOWN_WIDTH = 80
 
@@ -24,7 +23,6 @@ local UNKNOWN_WIDTH = 80
 ---@class KcrewRendered
 ---@field lines string[]
 ---@field marks KcrewMark[]
----@field folds string[] `foldexpr` value per line
 ---@field index KcrewSpan[]
 ---@field unknown integer Messages with a role this plugin does not know
 ---@field markdown { first: integer, last: integer }[] Body lines of the assistant messages, when they are rendered as markdown
@@ -66,7 +64,7 @@ end
 
 ---@param input string Raw JSON of a tool call
 ---@return string
-local function compact_input(input)
+function M.compact_input(input)
 	if input == "" then
 		return ""
 	end
@@ -102,48 +100,30 @@ end
 ---@class KcrewBuilder
 ---@field lines string[]
 ---@field marks KcrewMark[]
----@field folds string[]
 ---@field markdown { first: integer, last: integer }[]
 
 ---@param builder KcrewBuilder
 ---@param line string
 ---@param group string?
----@param fold string?
 ---@return integer lnum
-local function push(builder, line, group, fold)
+local function push(builder, line, group)
 	table.insert(builder.lines, line)
 	local lnum = #builder.lines
-	builder.folds[lnum] = fold or "0"
 	if group and line ~= "" then
 		table.insert(builder.marks, { lnum = lnum, col = 0, end_col = #line, group = group })
 	end
 	return lnum
 end
 
+---A tool call is one line: its title and whether it is done. The input and output are read in the detail window.
 ---@param builder KcrewBuilder
 ---@param tool KcrewToolCall
 local function push_tool(builder, tool)
-	local detail = {}
-	local input = compact_input(tool.input)
-	if input ~= "" then
-		table.insert(detail, "    in   " .. format.truncate(input, INPUT_WIDTH))
-	end
-	local output = (tool.output:gsub("%s+$", ""))
-	if output ~= "" then
-		local lines = split(output)
-		for position = 1, math.min(#lines, M.MAX_OUTPUT_LINES) do
-			table.insert(detail, "    " .. lines[position])
-		end
-		if #lines > M.MAX_OUTPUT_LINES then
-			table.insert(detail, string.format("    … (%d more lines)", #lines - M.MAX_OUTPUT_LINES))
-		end
-	end
-	local title = format.truncate(tool.title, 120)
-	local header = string.format("  ▸ %s  %s", title, tool.done and "✓" or "…")
-	push(builder, header, "KcrewTool", #detail > 0 and ">1" or "0")
-	for _, line in ipairs(detail) do
-		push(builder, line, "KcrewToolDetail", "1")
-	end
+	push(
+		builder,
+		string.format("  [ %s ]  %s", format.truncate(tool.title, 120), tool.done and "✓" or "…"),
+		"KcrewTool"
+	)
 end
 
 ---@param builder KcrewBuilder
@@ -256,7 +236,7 @@ end
 ---@param approval KcrewApproval
 local function push_approval(builder, approval)
 	push(builder, "▌ Approval needed · " .. format.truncate(approval.tool, 100), "KcrewApproval")
-	local input = compact_input(approval.input)
+	local input = M.compact_input(approval.input)
 	if input ~= "" then
 		push(builder, "    " .. format.truncate(input, INPUT_WIDTH), "KcrewToolDetail")
 	end
@@ -289,10 +269,10 @@ end
 ---@return KcrewRendered
 function M.build(messages, opts)
 	local now = opts.now or os.time()
-	local builder = { lines = {}, marks = {}, folds = {}, markdown = {} }
+	local builder = { lines = {}, marks = {}, markdown = {} }
 	local index, unknown = {}, 0
 	for position, message in ipairs(messages) do
-		if position > 1 then
+		if position > 1 and not (message.role == "tool" and messages[position - 1].role == "tool") then
 			push(builder, "")
 		end
 		local first = #builder.lines + 1
@@ -332,7 +312,6 @@ function M.build(messages, opts)
 	return {
 		lines = builder.lines,
 		marks = builder.marks,
-		folds = builder.folds,
 		index = index,
 		unknown = unknown,
 		markdown = builder.markdown,

@@ -243,9 +243,14 @@ describe("kcrew.ui.send", function()
 		vim.api.nvim_win_set_cursor(0, { 1, 11 })
 		assert.are.equal(8, input.complete(1, ""))
 		local found = input.complete(0, "@no")
-		assert.is_true(vim.tbl_contains(found, "@notes.md"))
-		for _, path in ipairs(input.complete(0, "@")) do
-			assert.is_nil(path:find(".env", 1, true))
+		assert.is_true(vim.tbl_contains(
+			vim.tbl_map(function(item)
+				return item.word
+			end, found),
+			"@notes.md "
+		))
+		for _, item in ipairs(input.complete(0, "@")) do
+			assert.is_nil(item.word:find(".env", 1, true))
 		end
 	end)
 end)

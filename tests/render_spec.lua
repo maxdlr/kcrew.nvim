@@ -69,43 +69,41 @@ describe("kcrew.ui.render", function()
 			})
 		end
 
-		it("shows one header line, with the detail below it in the same fold", function()
+		it("shows one pill line, without the input or the output", function()
 			local out = build({ tool("a\nb") })
-			assert.are.equal("  ▸ List files  ✓", out.lines[1])
-			assert.are.equal("    in   ls -la", out.lines[2])
-			assert.are.same({ ">1", "1", "1", "1" }, out.folds)
+			assert.are.same({ "  [ List files ]  ✓" }, out.lines)
 		end)
 
-		it("truncates a long output at 40 lines", function()
-			local lines = {}
-			for number = 1, 100 do
-				table.insert(lines, "line " .. number)
-			end
-			local out = build({ tool(table.concat(lines, "\n")) })
-			assert.are.equal("    line 40", out.lines[42])
-			assert.are.equal("    … (60 more lines)", out.lines[#out.lines])
-			assert.are.equal(1 + 1 + 40 + 1, #out.lines)
-		end)
-
-		it("does not fold a call without detail", function()
+		it("shows a running call with an ellipsis", function()
 			local out = build({
 				message({
 					role = "tool",
 					tool = { title = "T", input = "", output = "", kind = "", done = false, call_id = "" },
 				}),
 			})
-			assert.are.same({ "  ▸ T  …" }, out.lines)
-			assert.are.same({ "0" }, out.folds)
+			assert.are.same({ "  [ T ]  …" }, out.lines)
 		end)
 
-		it("keeps a non-JSON input as it is", function()
-			local plain = build({
+		it("puts consecutive tool calls on consecutive lines, no blank line between", function()
+			local out = build({ tool("a"), tool("b"), message({ role = "assistant", text = "done" }) })
+			assert.are.same("  [ List files ]  ✓", out.lines[2])
+			assert.are.same("", out.lines[3])
+			assert.are.same({ 1, 2, 2 }, { out.index[1].first, out.index[2].first, out.index[2].last })
+		end)
+
+		it("keeps a blank line between a tool call and a message", function()
+			local out = build({ message({ role = "user", text = "hi" }), tool("a") })
+			assert.are.same("", out.lines[#out.lines - 1])
+		end)
+
+		it("truncates a long title on one line", function()
+			local out = build({
 				message({
 					role = "tool",
-					tool = { title = "T", input = "not json", output = "", kind = "", done = true, call_id = "" },
+					tool = { title = string.rep("x", 300), input = "", output = "", kind = "", done = true, call_id = "" },
 				}),
 			})
-			assert.are.equal("    in   not json", plain.lines[2])
+			assert.are.equal(1, #out.lines)
 		end)
 	end)
 

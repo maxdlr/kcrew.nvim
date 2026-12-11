@@ -206,7 +206,6 @@ function M.render(buf)
 	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
-		rendered.folds = { "0" }
 	end
 	local anchors = {}
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
@@ -242,9 +241,6 @@ function M.render(buf)
 	end
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
-			vim.api.nvim_win_call(win, function()
-				vim.cmd("silent! normal! zx")
-			end)
 			restore(win, view, anchor)
 			vim.api.nvim_win_call(win, function()
 				if vim.fn.line("w0") == 1 then
@@ -681,6 +677,7 @@ local function menu(buf)
 		block = block ~= nil,
 		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
 		refs = has_references(lines, span),
+		tool = message ~= nil and message.role == "tool" and message.tool ~= nil,
 		card = pending_card(message) ~= nil,
 		conversation = chat.conversation == true,
 		fork = fork_scope(message, chat),
@@ -713,6 +710,11 @@ local function menu(buf)
 		end,
 		scratch = function()
 			open_scratch(lines, block.first, block.last)
+		end,
+		tool_detail = function()
+			if message and message.tool then
+				require("kcrew.ui.detail").open(message.tool)
+			end
 		end,
 		copy_message = function()
 			if message then
@@ -786,29 +788,17 @@ local function jump(buf, direction)
 	end
 end
 
----@return string
-function M.foldexpr()
-	local view = view_of(vim.api.nvim_get_current_buf())
-	local folds = view and view.rendered and view.rendered.folds
-	return folds and folds[vim.v.lnum] or "0"
-end
-
 ---@param win integer
 local function apply_window(win)
 	local config = require("kcrew.config").get()
-	local opts = vim.wo[win]
-	opts.foldmethod = "expr"
-	opts.foldexpr = "v:lua.require'kcrew.ui.chat'.foldexpr()"
-	opts.foldtext = ""
-	opts.fillchars = "fold: "
-	opts.foldlevel = config.chat.fold_tools and 0 or 99
-	opts.foldenable = true
-	opts.wrap = true
-	opts.linebreak = true
-	opts.number = config.chat.number
-	opts.relativenumber = config.chat.relativenumber
-	opts.signcolumn = config.chat.signs and "yes:1" or "no"
-	opts.numberwidth = 4
+	require("kcrew.ui.window").apply(win, {
+		wrap = true,
+		linebreak = true,
+		number = config.chat.number,
+		relativenumber = config.chat.relativenumber,
+		signcolumn = config.chat.signs and "yes:1" or "no",
+		numberwidth = 4,
+	})
 end
 
 ---@param buf integer
@@ -858,12 +848,14 @@ local function keymaps(buf)
 	end, "refuse the tool call")
 	slug_map("gq", answer, "answer the question")
 	slug_map("gx", dismiss, "dismiss the question")
-	map("i", function()
-		local view = view_of(buf)
-		if view then
-			require("kcrew.ui.input").open(view.slug)
-		end
-	end, "write a message")
+	for _, lhs in ipairs({ "i", "a" }) do
+		map(lhs, function()
+			local view = view_of(buf)
+			if view then
+				require("kcrew.ui.input").open(view.slug)
+			end
+		end, "write a message")
+	end
 	map("<C-c>", function()
 		local view = view_of(buf)
 		if view then
@@ -1062,10 +1054,10 @@ function M.attach_uri(buf, name)
 end
 
 ---@param win integer
----@return boolean True for the windows that only support the chat (message input, bot list)
+---@return boolean True for the windows that only support the chat (the message input)
 local function is_support_window(win)
 	local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
-	return name:find("kcrew://bot/[^/]+/input$") ~= nil or name:find("kcrew://bots$") ~= nil
+	return name:find("kcrew://bot/[^/]+/input$") ~= nil
 end
 
 ---Chat window to reuse: the current one, else one already showing a chat, else the first that is not a support window.

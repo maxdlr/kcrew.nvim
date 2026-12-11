@@ -135,7 +135,6 @@ describe(":Kcrew", function()
 			"next",
 			"prev",
 			"attention",
-			"sidebar",
 			"send",
 			"mute",
 			"menu",

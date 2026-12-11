@@ -35,7 +35,7 @@ describe("kcrew.config", function()
 		local o = config.get()
 		assert.are.equal(6000, o.gateway.port)
 		assert.are.equal(2000, o.chat.poll_ms)
-		assert.is_true(o.chat.fold_tools)
+		assert.is_nil(o.chat.fold_tools)
 	end)
 
 	it("names the field and falls back to the default on a wrong type", function()
@@ -78,11 +78,11 @@ describe("kcrew.config", function()
 	it("warns about a removed option and keeps the rest of the setup", function()
 		local errors = config.setup({
 			presence = true,
-			chat = { show_thinking = true, follow = "never", poll_ms = 2000 },
+			chat = { show_thinking = true, follow = "never", fold_tools = false, poll_ms = 2000 },
 			style = { section_border_character = "> " },
 		})
 		table.sort(errors)
-		assert.are.equal(4, #errors)
+		assert.are.equal(5, #errors)
 		for _, message in ipairs(errors) do
 			assert.is_truthy(message:find("was removed", 1, true))
 		end

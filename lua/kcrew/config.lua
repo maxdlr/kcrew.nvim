@@ -7,7 +7,6 @@ local notify = require("kcrew.notify").notify
 ---@field page integer Messages fetched per page
 
 ---@class KcrewChatConfig
----@field fold_tools boolean
 ---@field markdown boolean Read the answers of the bots as markdown: aligned tables, highlighted code blocks
 ---@field poll_ms integer
 ---@field number boolean Line numbers in the left gutter of a conversation
@@ -67,7 +66,6 @@ local defaults = {
 	default_bot = nil,
 	history = { page = 100 },
 	chat = {
-		fold_tools = true,
 		markdown = true,
 		poll_ms = 1000,
 		number = true,
@@ -191,7 +189,6 @@ local SCHEMA = {
 	["gateway.port"] = integer(1, 65535),
 	default_bot = text(),
 	["history.page"] = integer(1, 500),
-	["chat.fold_tools"] = kind("boolean"),
 	["chat.markdown"] = kind("boolean"),
 	["chat.poll_ms"] = integer(250, 60000),
 	["chat.number"] = kind("boolean"),
@@ -213,6 +210,7 @@ local SCHEMA = {
 local REMOVED = {
 	["chat.show_thinking"] = true,
 	["chat.follow"] = true,
+	["chat.fold_tools"] = true,
 	["style.section_border_character"] = true,
 	presence = true,
 }

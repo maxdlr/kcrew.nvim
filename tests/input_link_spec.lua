@@ -152,6 +152,22 @@ describe("kcrew.ui.input link to its chat", function()
 		assert.are.equal(0, #input_windows())
 	end)
 
+	it("skips a window closed while it syncs", function()
+		open_chat("mate")
+		input.open("mate")
+		vim.cmd.stopinsert()
+		local list_wins = vim.api.nvim_list_wins
+		vim.api.nvim_list_wins = function()
+			local wins = list_wins()
+			table.insert(wins, 1, 999999)
+			return wins
+		end
+		local ok, err = pcall(input.sync)
+		vim.api.nvim_list_wins = list_wins
+		assert.is_true(ok, err)
+		assert.are.equal(1, #input_windows())
+	end)
+
 	describe("<CR>", function()
 		local menus
 

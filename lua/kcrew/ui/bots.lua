@@ -17,6 +17,7 @@ local MODEL_WIDTH = 12
 ---@field idx integer
 ---@field bot KcrewBot
 ---@field name_width integer
+---@field current boolean The chat on screen
 
 ---@param list KcrewBot[]
 ---@return KcrewBotItem[]
@@ -26,12 +27,14 @@ function M.to_items(list)
 		name_width = math.max(name_width, math.min(NAME_MAX, vim.fn.strdisplaywidth(bot.display)))
 	end
 	local items = {}
+	local current = require("kcrew.ui.chat").last_slug
 	for index, bot in ipairs(list) do
 		table.insert(items, {
 			text = table.concat({ bot.display, bot.slug, bot.last_message }, " "),
 			idx = index,
 			bot = bot,
 			name_width = name_width,
+			current = bot.slug == current,
 		})
 	end
 	return items
@@ -43,7 +46,7 @@ function M.format(item)
 	local bot = item.bot
 	local name_group = bot.has_dm and "SnacksPickerLabel" or "KcrewBotDim"
 	return {
-		{ bot.unread and "● " or "  ", "KcrewBotUnread" },
+		{ item.current and "▶ " or (bot.unread and "● " or "  "), "KcrewBotUnread" },
 		{ format.pad(format.truncate(bot.display, item.name_width), item.name_width) .. "  ", name_group },
 		{ format.pad(bot.state, STATE_WIDTH) .. "  ", highlights.for_state(bot.state) },
 		{

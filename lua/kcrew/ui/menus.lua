@@ -82,7 +82,6 @@ function M.navigation(ctx)
 		table.insert(items, entry("Next bot", nil, run("next")))
 		table.insert(items, entry("Previous bot", nil, run("prev")))
 	end
-	table.insert(items, entry("Bot list (sidebar)", nil, run("sidebar")))
 	if ctx.muted then
 		table.insert(items, entry("Unmute notifications", nil, run("mute", "off")))
 	else
@@ -108,6 +107,7 @@ end
 ---@field approval boolean A tool call waits for a decision
 ---@field destructive boolean That tool call looks destructive (no "always")
 ---@field question boolean A question waits for an answer
+---@field tool boolean The cursor is on a tool call
 ---@field card boolean The message under the cursor is a card that waits for a decision
 ---@field busy boolean A turn is running
 ---@field message string? Role of the message under the cursor
@@ -129,6 +129,7 @@ end
 ---@field open_ref fun()
 ---@field copy_block fun()
 ---@field scratch fun()
+---@field tool_detail fun()
 ---@field copy_message fun()
 ---@field list_refs fun()
 ---@field write fun()
@@ -160,6 +161,10 @@ function M.chat_items(ctx, act)
 	if ctx.question then
 		add("Answer the question", nil, act.answer)
 		add("Dismiss the question", nil, act.dismiss)
+	end
+	if ctx.tool then
+		add("Show details", "input and output of the tool call", act.tool_detail)
+		add("Open in the app", "opens the chat in the app", act.open_in_app)
 	end
 	if ctx.card then
 		add("Decline the card", "the bot is told; nothing is applied", act.decline_card)
@@ -196,7 +201,9 @@ function M.chat_items(ctx, act)
 		add("Close the conversation", "asks for confirmation", act.close)
 	else
 		add("Inspect this bot", "briefing, rules, goals, activity", act.inspect)
-		add("Open in the app", "opens the bot in the app", act.open_in_app)
+		if not ctx.tool then
+			add("Open in the app", "opens the bot in the app", act.open_in_app)
+		end
 		add("Start from a clean context", "asks for confirmation", act.fresh_start)
 	end
 	return items

@@ -56,7 +56,6 @@ configures any other AI tool.
       default_bot = nil,
       history = { page = 100 },
       chat = {
-        fold_tools = true,
         markdown = true,
         poll_ms = 1000,
         number = true,
@@ -93,7 +92,6 @@ raises.
                              environment variable wins when it is set.
 `default_bot`                Bot opened by `:Kcrew chat` before any was used.
 `history.page`               Messages read per page (1 to 500).
-`chat.fold_tools`            Fold tool calls (default `true`).
 `chat.markdown`              Read the answers of the bots as markdown (default
                              `true`): the tables are aligned and the code
                              blocks highlighted in their language (treesitter
@@ -135,7 +133,12 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
                           first when it is not running.
 :Kcrew status             Connect and show the state, the gateway version and
                           the live connection.
-:Kcrew bots               Picker of the bots.
+:Kcrew bots               Picker of the bots, those that wait for you first:
+                          state (idle, busy, approval, question), a dot for
+                          unread messages, an arrow for the chat on screen.
+                          <CR> opens the chat, <A-d> in a vertical split,
+                          <C-a> actions, <C-r> refreshes. It opens no window
+                          in the layout.
 :Kcrew chat [bot]         Open a bot's chat (default: the last one used).
 :Kcrew chats              Picker of the conversations that are not a bot's DM.
 :Kcrew resume             Reopen the conversation closed last from this
@@ -146,7 +149,6 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
 :Kcrew prev              Previous bot.
 :Kcrew attention          Next bot that waits for you (approval, question or
                           unread message).
-:Kcrew sidebar            Toggle the bot list on the left.
                                                                  *:Kcrew-send*
 :Kcrew send [selection|file|diagnostics] [bot]
                           Put the selection (with a range), the path of the
@@ -193,18 +195,19 @@ context calls for.
 General menu (`:Kcrew`), in this order: the next bot that waits for you, Chat
 (the last chat), Bots, Chats, Reopen the last closed chat (when there is one),
 Write a message, Send this file path / Send the diagnostics (when the buffer
-has a file / diagnostics), Bot list, Mute / Unmute, Usage, Lessons, Scheduled
+has a file / diagnostics), Mute / Unmute, Usage, Lessons, Scheduled
 jobs, Status, Log, Health.
 
 Chat menu (<CR> in a chat), in this order:
 
   1. what waits for you: Approve / Refuse / Always allow the tool call, Answer
      / Dismiss the question, Decline the card
-  2. what is under the cursor: the file reference, the code block
+  2. what is under the cursor: the tool call (Show details, Open in the app),
+     the file reference, the code block
   3. Stop the turn (while a turn runs)
   4. Copy the message, List the file references
   5. Write a message, Fork, Search the history
-  6. Next bot waiting for me, Next / Previous bot, Bot list, Mute / Unmute
+  6. Next bot waiting for me, Next / Previous bot, Mute / Unmute
   7. a bot's chat: Inspect this bot, Open in the app, Start from a clean
      context; a conversation: Rename, Change the model, Close it
 
@@ -214,8 +217,14 @@ Chat menu (<CR> in a chat), in this order:
 A bot's chat is the buffer `kcrew://bot/<slug>`; a conversation is
 `kcrew://chat/<key>`. Both can be reopened with `:edit`, so a session restore
 brings them back. The history is read in pages of `history.page`; scroll to the
-top to load older messages. Tool calls are folded (`za`, `zR`, `zM`); their
-output is cut at 40 lines.
+top to load older messages. Each tool call is one line, a pill: `[ title ]  ✓`
+(`…` while it runs). Consecutive tool calls are consecutive lines and their
+output is not shown in the chat. <CR> on a pill opens the menu with `Show
+details` (a read-only floating window with the input and the whole output;
+`q` or <Esc> closes it) and `Open in the app` (the chat, not the tool call).
+The options `kcrew` sets on a chat window are given back when another buffer
+takes the window. `chat.fold_tools` was removed and is ignored (with a
+warning).
 
 The answer arrives as it is written (WebSocket). When the live connection is
 down the plugin reads the chat again every `chat.poll_ms` while a turn runs.
@@ -228,7 +237,7 @@ use them looks misaligned. Nothing is wrapped: a wide table follows 'wrap'.
 
 Keys in the chat (buffer-local):
 
-  <CR>   menu                    i       write a message
+  <CR>   menu                    i a     write a message
   <C-c>  stop the turn           R       read again
   ]m [m  next / previous message ]b [b   next / previous bot
   gf     open file:line          gQ      file references to quickfix
@@ -247,8 +256,19 @@ see `input.window_keys`, which gives <C-j> back its new line). The box is
 bound to one chat and its title bar names it: it follows the chat window to
 another bot, and closes with it. A message is refused if the chat beside the
 box is not the one the box is for. <C-CR> and <C-s> also send, <C-c> stops
-the turn, <C-f> completes `@file` in Insert mode (<CR> accepts a completion
-when the menu is open), `q` closes (the draft is kept).
+the turn, `q` closes (the draft is kept).
+
+                                                                 *kcrew-files*
+Typing `@` at the start of a line or after a space, then a character, opens a
+menu of the project files that match what you typed (fuzzy, the names that
+match first, 50 at most, never a file of `send.deny`). <C-n> <C-p> and the
+arrows move, <CR> or <Tab> accepts and inserts `@path ` (<CR> does not send
+while the menu is open), <C-e> or <Esc> closes it. `a@b` opens nothing. <C-f>
+opens the same menu by hand. The files come from `git ls-files` in the
+working directory, read in the background each time the box opens; outside a
+git repository the folder is scanned (6 levels, 5000 files, without `.git` and
+`node_modules`). The box turns off blink.cmp (and its snippets) and the
+built-in 'autocomplete'.
 
                                                                  *kcrew-paste*
 <C-v> in Insert mode and `p` in Normal mode paste an image of the clipboard

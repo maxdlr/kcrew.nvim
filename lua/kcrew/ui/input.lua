@@ -1,4 +1,5 @@
 local chats = require("kcrew.core.chats")
+local files = require("kcrew.ui.files")
 local images = require("kcrew.core.images")
 local notify = require("kcrew.notify").notify
 
@@ -238,6 +239,9 @@ local function keymaps(buf)
 		"<C-x><C-u>",
 		{ buffer = buf, silent = true, desc = "Kcrew: complete a project file (@path)" }
 	)
+	vim.keymap.set("i", "<Tab>", function()
+		return vim.fn.pumvisible() == 1 and "<C-y>" or "<Tab>"
+	end, { buffer = buf, silent = true, expr = true, desc = "Kcrew: accept the completion" })
 	map("n", "<C-c>", function()
 		local id = M.identity(buf)
 		if id then
@@ -251,41 +255,42 @@ local function keymaps(buf)
 	end, "close (the draft is kept)")
 end
 
----@return string[] Project files, relative to the working directory
-local function project_files()
-	local result = vim
-		.system({ "git", "ls-files", "--cached", "--others", "--exclude-standard" }, { text = true })
-		:wait(2000)
-	if result.code == 0 and result.stdout then
-		return vim.split(vim.trim(result.stdout), "\n", { trimempty = true })
+---@param line string Text before the cursor
+---@return integer? start 0-based column of the `@`
+---@return string? query Text typed after it
+local function at_reference(line)
+	local start = line:find("@[^%s@]*$")
+	if not start or (start > 1 and not line:sub(start - 1, start - 1):match("%s")) then
+		return nil
 	end
-	return vim.fn.globpath(".", "**/*", false, true)
+	return start - 1, line:sub(start + 1)
 end
 
 ---`completefunc` of the message box: `@` followed by the start of a path completes project files.
 ---@param findstart integer
 ---@param base string
----@return integer|string[]
+---@return integer|table[]
 function M.complete(findstart, base)
 	if findstart == 1 then
-		local line = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
-		local start = line:find("@[^%s@]*$")
-		return start and (start - 1) or -3
+		local start = at_reference(vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1))
+		return start or -3
 	end
-	local prefix = base:gsub("^@", "")
-	local matches = {}
-	for _, path in ipairs(project_files()) do
-		if #matches >= 200 then
-			break
-		end
-		if
-			path:lower():find(prefix:lower(), 1, true)
-			and not require("kcrew.core.context").denied(path, require("kcrew.config").get().send.deny)
-		then
-			table.insert(matches, "@" .. path)
-		end
+	return files.items((base:gsub("^@", "")))
+end
+
+---Opens the file menu while an `@` and the first characters of a path are typed.
+---@param buf integer
+local function auto_complete(buf)
+	if vim.api.nvim_get_current_buf() ~= buf then
+		return
 	end
-	return matches
+	local col = vim.api.nvim_win_get_cursor(0)[2]
+	local start, query = at_reference(vim.api.nvim_get_current_line():sub(1, col))
+	if not start or not query or query == "" then
+		return
+	end
+	local items = files.items(query)
+	vim.fn.complete(start + 1, items)
 end
 
 ---@param slug string
@@ -302,6 +307,12 @@ local function buffer_for(slug)
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].filetype = "kcrewinput"
 	vim.bo[buf].completefunc = "v:lua.require'kcrew.ui.input'.complete"
+	vim.b[buf].completion = false
+	vim.bo[buf].complete = ""
+	pcall(function()
+		vim.bo[buf].autocomplete = false
+	end)
+	vim.bo[buf].completeopt = "menu,menuone,noinsert"
 	vim.b[buf].kcrew_chat = require("kcrew.ui.chat").identity_of(slug)
 	buffers[slug] = buf
 	keymaps(buf)
@@ -311,6 +322,13 @@ local function buffer_for(slug)
 		buffer = buf,
 		callback = function()
 			placeholder(buf)
+		end,
+	})
+	vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {
+		group = group,
+		buffer = buf,
+		callback = function()
+			auto_complete(buf)
 		end,
 	})
 	vim.api.nvim_create_autocmd("InsertEnter", {
@@ -342,7 +360,7 @@ end
 ---@param slug string
 local function decorate(win, slug)
 	local title = require("kcrew.ui.chat").title(slug):gsub("%%", "%%%%")
-	vim.wo[win].winbar = "%#KcrewHeader# Message to " .. title
+	require("kcrew.ui.window").apply(win, { winbar = "%#KcrewHeader# Message to " .. title })
 end
 
 ---@param win integer Input window
@@ -371,7 +389,7 @@ end
 ---moves to another window of the same chat, or closes when that chat is no longer shown.
 function M.sync()
 	for _, win in ipairs(vim.api.nvim_list_wins()) do
-		local id = M.identity(vim.api.nvim_win_get_buf(win))
+		local id = vim.api.nvim_win_is_valid(win) and M.identity(vim.api.nvim_win_get_buf(win))
 		if id then
 			local tab = vim.api.nvim_win_get_tabpage(win)
 			local chat_win = vim.w[win].kcrew_chat_win
@@ -381,8 +399,7 @@ function M.sync()
 			if not shown then
 				chat_win = window_of_chat(id.key, tab)
 				if not chat_win and #vim.api.nvim_tabpage_list_wins(tab) == 1 then
-					vim.wo[win].winbar = ""
-					vim.wo[win].winfixheight = false
+					require("kcrew.ui.window").restore(win)
 					vim.api.nvim_win_call(win, function()
 						require("kcrew.ui.chat").open(id.key)
 					end)
@@ -430,6 +447,7 @@ vim.api.nvim_create_autocmd({ "BufWinEnter", "WinClosed" }, {
 ---@param opts { draft: string? }? `draft` is added to what is already typed, for the user to read, complete and send
 function M.open(slug, opts)
 	images.cleanup()
+	files.load()
 	M.sync()
 	local chat = require("kcrew.ui.chat")
 	local chat_win = chat.window_for(slug)
@@ -462,13 +480,14 @@ function M.open(slug, opts)
 		vim.cmd(string.format("belowright %dsplit", M.HEIGHT))
 		win = vim.api.nvim_get_current_win()
 		vim.api.nvim_win_set_buf(win, buf)
-		local wo = vim.wo[win]
-		wo.wrap = true
-		wo.linebreak = true
-		wo.number = false
-		wo.relativenumber = false
-		wo.signcolumn = require("kcrew.config").get().chat.signs and "yes:1" or "no"
-		wo.winfixheight = true
+		require("kcrew.ui.window").apply(win, {
+			wrap = true,
+			linebreak = true,
+			number = false,
+			relativenumber = false,
+			signcolumn = require("kcrew.config").get().chat.signs and "yes:1" or "no",
+			winfixheight = true,
+		})
 	end
 	link(win, chat_win)
 	decorate(win, slug)

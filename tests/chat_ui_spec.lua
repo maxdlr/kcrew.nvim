@@ -37,6 +37,25 @@ describe("kcrew.ui.chat", function()
 		return buf
 	end
 
+	---@return string[] labels
+	local function menu_labels()
+		local shown
+		package.loaded["honcho"] = {
+			menu = function(_, items)
+				shown = items
+			end,
+		}
+		vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+		package.loaded["honcho"] = nil
+		assert.is_truthy(shown)
+		for _, item in ipairs(shown) do
+			assert.is_nil(item.disabled, item.label)
+		end
+		return vim.tbl_map(function(item)
+			return item.label
+		end, shown)
+	end
+
 	before_each(function()
 		helpers.unload({ "kcrew" })
 		vim.g.loaded_kcrew = nil
@@ -171,25 +190,6 @@ describe("kcrew.ui.chat", function()
 	end)
 
 	describe("<CR> menu", function()
-		---@return string[] labels
-		local function menu_labels()
-			local shown
-			package.loaded["honcho"] = {
-				menu = function(_, items)
-					shown = items
-				end,
-			}
-			vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
-			package.loaded["honcho"] = nil
-			assert.is_truthy(shown)
-			for _, item in ipairs(shown) do
-				assert.is_nil(item.disabled, item.label)
-			end
-			return vim.tbl_map(function(item)
-				return item.label
-			end, shown)
-		end
-
 		it("offers the code block actions only with the cursor in a code block", function()
 			local buf = open()
 			local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
@@ -211,7 +211,6 @@ describe("kcrew.ui.chat", function()
 			open()
 			local list = menu_labels()
 			assert.is_true(vim.tbl_contains(list, "Write a message"))
-			assert.is_true(vim.tbl_contains(list, "Bot list (sidebar)"))
 			assert.is_true(vim.tbl_contains(list, "Mute notifications"))
 		end)
 
@@ -249,32 +248,6 @@ describe("kcrew.ui.chat", function()
 		assert.are.equal("▎ You", vim.api.nvim_buf_get_lines(buf, vim.fn.line(".") - 1, vim.fn.line("."), false)[1])
 		vim.cmd("normal [m")
 		assert.are.equal(4, vim.fn.line("."))
-	end)
-
-	it("answers the fold expression from the rendered tool calls", function()
-		replies = {
-			{
-				messages = {
-					{
-						id = "t",
-						role = "tool",
-						raw_role = "tool",
-						text = "Tool: x",
-						tool = { title = "x", input = '{"command":"ls"}', output = "a", kind = "", done = true, call_id = "" },
-					},
-				},
-				skipped = 0,
-				total = 1,
-				has_more = false,
-				next_before = 0,
-				running = false,
-			},
-		}
-		open()
-		vim.v.lnum = 1
-		assert.are.equal(">1", ui.foldexpr())
-		vim.v.lnum = 2
-		assert.are.equal("1", ui.foldexpr())
 	end)
 
 	it("does not touch the buffer when the gateway answers 304", function()
@@ -409,6 +382,12 @@ describe("kcrew.ui.chat", function()
 		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
 	end)
 
+	it("opens the input with a too", function()
+		open()
+		vim.api.nvim_feedkeys("a", "x", false)
+		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
+	end)
+
 	it("announces that updates are paused, once", function()
 		open()
 		require("kcrew.core.bus").emit("chat:error", "mate", "offline")
@@ -416,28 +395,122 @@ describe("kcrew.ui.chat", function()
 		assert.is_truthy(notified[1].message:find("paused", 1, true))
 	end)
 
-	it("recomputes the folds when the layout of the messages changes", function()
-		local tool = {
-			id = "t",
-			role = "tool",
-			raw_role = "tool",
-			text = "Tool: x",
-			tool = { title = "x", input = '{"command":"ls"}', output = "a\nb", kind = "", done = true, call_id = "" },
-		}
-		replies = { { messages = { tool }, skipped = 0, total = 1, has_more = false, next_before = 0, running = false } }
-		local buf = open()
-		vim.cmd.redraw()
-		local chat = require("kcrew.core.chats").get("mate")
-		chat.messages = {
-			{ id = "u1", role = "user", raw_role = "user", text = "first" },
-			{ id = "u2", role = "user", raw_role = "user", text = "second" },
-			{ id = "u3", role = "user", raw_role = "user", text = "third" },
-		}
-		require("kcrew.core.bus").emit("chat:updated", "mate")
-		vim.cmd.redraw()
-		for lnum = 1, vim.api.nvim_buf_line_count(buf) do
-			assert.are.equal(-1, vim.fn.foldclosed(lnum), "line " .. lnum .. " is hidden by a stale fold")
+	describe("tool pills", function()
+		local function tool(id, title)
+			return {
+				id = id,
+				role = "tool",
+				raw_role = "tool",
+				text = "Tool: " .. title,
+				tool = { title = title, input = '{"command":"ls"}', output = "a\nb", kind = "", done = true, call_id = id },
+			}
 		end
+
+		local function with_tools()
+			replies = {
+				{
+					messages = { tool("t1", "First"), tool("t2", "Second") },
+					skipped = 0,
+					total = 2,
+					has_more = false,
+					next_before = 0,
+					running = false,
+				},
+			}
+			return open()
+		end
+
+		it("shows each call on one line, one after the other", function()
+			local buf = with_tools()
+			assert.are.same({ "  [ First ]  ✓", "  [ Second ]  ✓" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+		end)
+
+		it("sets no fold at all", function()
+			local buf = with_tools()
+			local win = vim.api.nvim_get_current_win()
+			assert.are.equal("manual", vim.wo[win].foldmethod)
+			assert.are.equal("0", vim.wo[win].foldexpr)
+			assert.is_nil(ui.foldexpr)
+			for lnum = 1, vim.api.nvim_buf_line_count(buf) do
+				assert.are.equal(-1, vim.fn.foldclosed(lnum))
+			end
+		end)
+
+		it("offers the details and the app on a pill, not the bot-wide app entry twice", function()
+			with_tools()
+			vim.api.nvim_win_set_cursor(0, { 1, 0 })
+			local list = menu_labels()
+			assert.are.equal("Show details", list[1])
+			assert.are.equal("Open in the app", list[2])
+			local count = 0
+			for _, label in ipairs(list) do
+				count = count + (label == "Open in the app" and 1 or 0)
+			end
+			assert.are.equal(1, count)
+		end)
+
+		it("does not offer them on a text message", function()
+			open()
+			local list = menu_labels()
+			assert.is_false(vim.tbl_contains(list, "Show details"))
+		end)
+
+		it("shows the whole input and output in a read-only float closed by q", function()
+			with_tools()
+			local detail = require("kcrew.ui.detail")
+			local win =
+				detail.open({ title = "Run", input = '{"command":"ls"}', output = "one\ntwo", done = true, call_id = "" })
+			local buf = vim.api.nvim_win_get_buf(win)
+			assert.are.equal("editor", vim.api.nvim_win_get_config(win).relative)
+			assert.are.same(
+				{ "Run", "", "Input", "ls", "", "Output", "one", "two" },
+				vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+			)
+			assert.is_false(vim.bo[buf].modifiable)
+			vim.api.nvim_feedkeys("q", "x", false)
+			assert.is_false(vim.api.nvim_win_is_valid(win))
+		end)
+	end)
+
+	describe("window options", function()
+		it("do not follow a normal file shown later in the chat window", function()
+			local before = {}
+			local names = {
+				"foldmethod",
+				"foldexpr",
+				"foldtext",
+				"foldlevel",
+				"foldenable",
+				"wrap",
+				"linebreak",
+				"number",
+				"relativenumber",
+				"signcolumn",
+				"numberwidth",
+				"fillchars",
+			}
+			vim.cmd("enew")
+			local win = vim.api.nvim_get_current_win()
+			for _, name in ipairs(names) do
+				before[name] = vim.wo[win][name]
+			end
+			local global_number = vim.go.number
+			open()
+			assert.is_true(vim.wo[win].number)
+			assert.are.equal("yes:1", vim.wo[win].signcolumn)
+			local file = vim.fn.tempname()
+			vim.fn.writefile({ "x" }, file)
+			vim.cmd("edit " .. vim.fn.fnameescape(file))
+			assert.are.equal(win, vim.api.nvim_get_current_win())
+			for _, name in ipairs(names) do
+				assert.are.equal(before[name], vim.wo[win][name], name .. " leaked into the file")
+				assert.are.equal(before[name], vim.go[name], name .. " global changed")
+			end
+			assert.are.equal(global_number, vim.go.number)
+			vim.cmd("buffer #")
+			assert.is_true(vim.wo[win].number)
+			assert.are.equal("yes:1", vim.wo[win].signcolumn)
+		end)
 	end)
 
 	describe("moving between bots", function()

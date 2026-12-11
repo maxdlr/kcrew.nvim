@@ -12,7 +12,6 @@ M.SUBCOMMANDS = {
 	"next",
 	"prev",
 	"attention",
-	"sidebar",
 	"send",
 	"mute",
 	"menu",
@@ -33,7 +32,6 @@ local NEEDS_GATEWAY = {
 	next = true,
 	prev = true,
 	attention = true,
-	sidebar = true,
 	menu = true,
 	chats = true,
 	resume = true,
@@ -184,11 +182,6 @@ end
 ---@param _ string?
 function M.attention(_)
 	require("kcrew.ui.chat").go("attention")
-end
-
----@param _ string?
-function M.sidebar(_)
-	require("kcrew.ui.sidebar").toggle()
 end
 
 ---Puts a reference to the current file (or, in Visual mode, the selected lines) in the message box of the last bot used.

@@ -91,6 +91,13 @@ describe("kcrew.ui.bots", function()
 			assert.is_nil(line({ unread = false })[1][1]:find("●", 1, true))
 		end)
 
+		it("marks the chat on screen with an arrow, before the unread dot", function()
+			require("kcrew.ui.chat").last_slug = "mate"
+			assert.is_truthy(line({ unread = true })[1][1]:find("▶", 1, true))
+			assert.is_nil(line({ slug = "other", unread = false })[1][1]:find("▶", 1, true))
+			require("kcrew.ui.chat").last_slug = nil
+		end)
+
 		it("greys out a bot that has no chat yet", function()
 			local segments = line({ has_dm = false })
 			assert.are.equal("KcrewBotDim", segments[2][2])

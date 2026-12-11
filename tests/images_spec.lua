@@ -10,6 +10,7 @@ describe("pasting an image in the message box", function()
 		require("kcrew.config").get().input.image_dir = dir
 		images = require("kcrew.core.images")
 		input = require("kcrew.ui.input")
+		require("kcrew.ui.files").load = function() end
 		input.reset()
 		images.reset()
 		calls = {}
