@@ -817,6 +817,8 @@ local function apply_window(win)
 		relativenumber = config.chat.relativenumber,
 		signcolumn = config.chat.signs and "yes:1" or "no",
 		numberwidth = 4,
+		foldmethod = "manual",
+		foldenable = false,
 	})
 end
 

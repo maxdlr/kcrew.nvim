@@ -60,7 +60,20 @@ describe("kcrew.ui.input", function()
 				seen[(mode .. map.lhs):lower()] = true
 			end
 		end
-		for _, key in ipairs({ "n<CR>", "i<CR>", "i<S-CR>", "n<C-CR>", "n<C-s>", "i<C-CR>", "i<C-s>", "n<C-c>", "nq" }) do
+		for _, key in ipairs({
+			"n<CR>",
+			"i<CR>",
+			"i<S-CR>",
+			"n<C-CR>",
+			"n<C-s>",
+			"i<C-CR>",
+			"i<C-s>",
+			"n<C-c>",
+			"n<Esc>",
+			"n<Up>",
+			"n<Down>",
+			"nq",
+		}) do
 			assert.is_true(seen[key:lower()], key)
 		end
 		assert.is_nil(seen["i<c-c>"])

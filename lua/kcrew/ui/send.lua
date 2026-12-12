@@ -62,9 +62,35 @@ function M.compose(buf, kind, range)
 end
 
 ---@param slug string
+---@return integer? A window that already shows the chat of `slug`: the current tab first, then the others
+local function window_of_chat(slug)
+	local chat = require("kcrew.ui.chat")
+	local current = vim.api.nvim_get_current_tabpage()
+	local tabs = { current }
+	for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+		if tab ~= current then
+			table.insert(tabs, tab)
+		end
+	end
+	for _, tab in ipairs(tabs) do
+		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+			local id = chat.identity(vim.api.nvim_win_get_buf(win))
+			if id and id.key == slug then
+				return win
+			end
+		end
+	end
+end
+
+---@param slug string
 ---@param text string
 local function hand_over(slug, text)
-	require("kcrew.ui.chat").open(slug, { split = true })
+	local win = window_of_chat(slug)
+	if win then
+		vim.api.nvim_set_current_win(win)
+	else
+		require("kcrew.ui.chat").open(slug, { split = true })
+	end
 	require("kcrew.ui.input").open(slug, { draft = text })
 end
 

@@ -436,6 +436,24 @@ describe("kcrew.ui.chat", function()
 			end
 		end)
 
+		it("keeps treesitter folds off when a FileType hook turns them on", function()
+			local group = vim.api.nvim_create_augroup("test_ts_folds", { clear = true })
+			vim.api.nvim_create_autocmd("FileType", {
+				group = group,
+				pattern = "kcrew",
+				callback = function()
+					vim.wo.foldexpr = "v:lua.vim.treesitter.foldexpr()"
+					vim.wo.foldmethod = "expr"
+				end,
+			})
+			local buf = with_tools()
+			vim.api.nvim_del_augroup_by_id(group)
+			for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+				assert.are.equal("manual", vim.wo[win].foldmethod)
+				assert.is_false(vim.wo[win].foldenable)
+			end
+		end)
+
 		it("offers the details and the app on a pill, not the bot-wide app entry twice", function()
 			with_tools()
 			vim.api.nvim_win_set_cursor(0, { 1, 0 })

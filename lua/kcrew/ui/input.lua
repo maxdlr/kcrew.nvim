@@ -14,6 +14,15 @@ local PASTE = vim.api.nvim_create_namespace("kcrew_input_paste")
 ---@type table<string, integer>
 local buffers = {}
 
+---@class KcrewBrowse
+---@field entries string[] Messages of the chat, newest first
+---@field pos integer Entry shown, 0 for the draft
+---@field draft string[] What was typed before browsing
+---@field text string Text the browsing put in the box
+
+---@type table<integer, KcrewBrowse>
+local browsing = {}
+
 ---@param slug string
 ---@return string
 function M.uri(slug)
@@ -132,6 +141,7 @@ function M.send(buf)
 	end
 	local slug = id.key
 	local original = draft(buf)
+	browsing[buf] = nil
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
 	refresh(buf)
 	chats.send(slug, text, function(ok, message)
@@ -220,6 +230,88 @@ local function from_clipboard(register)
 end
 
 ---@param buf integer
+---@return string[] User messages of the chat the box belongs to, newest first, without consecutive repeats
+local function history(buf)
+	local id = M.identity(buf)
+	local list = {}
+	if not id then
+		return list
+	end
+	local messages = chats.display(chats.get(id.key))
+	for position = #messages, 1, -1 do
+		local message = messages[position]
+		if message.role == "user" and message.text ~= "" and message.text ~= list[#list] then
+			table.insert(list, message.text)
+		end
+	end
+	return list
+end
+
+---@param buf integer
+---@param text string
+local function show(buf, text)
+	local lines = vim.split(text, "\n", { plain = true })
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.api.nvim_win_set_cursor(0, { #lines, #lines[#lines] })
+	refresh(buf)
+end
+
+---Walks the sent messages of the chat from the first or the last line of the box, like the input of kiro-cli.
+---@param buf integer
+---@param step 1|-1 1 for an older message, -1 for a newer one
+local function browse(buf, step)
+	local state = browsing[buf]
+	if not state then
+		if step < 0 then
+			return
+		end
+		local entries = history(buf)
+		if #entries == 0 then
+			return
+		end
+		state = { entries = entries, pos = 0, draft = vim.api.nvim_buf_get_lines(buf, 0, -1, false), text = "" }
+		browsing[buf] = state
+	end
+	local pos = math.max(0, math.min(state.pos + step, #state.entries))
+	if pos == state.pos then
+		return
+	end
+	state.pos = pos
+	if pos == 0 then
+		browsing[buf] = nil
+		return show(buf, table.concat(state.draft, "\n"))
+	end
+	state.text = state.entries[pos]
+	show(buf, state.text)
+end
+
+---@param buf integer
+---@param step 1|-1
+---@param edge fun(row: integer, last: integer): boolean Whether the cursor is on the line where browsing starts
+local function arrow(buf, step, edge)
+	if edge(vim.fn.line("."), vim.fn.line("$")) then
+		return browse(buf, step)
+	end
+	vim.cmd.normal({ vim.v.count1 .. (step > 0 and "k" or "j"), bang = true })
+end
+
+---Runs what `<Esc>` does in Normal mode outside the box (a mapping such as `:nohlsearch`).
+local function plain_escape()
+	local map = {}
+	for _, global in ipairs(vim.api.nvim_get_keymap("n")) do
+		if global.lhs:lower() == "<esc>" then
+			map = global
+		end
+	end
+	if map.callback then
+		return map.callback()
+	end
+	if map.rhs and map.rhs ~= "" then
+		vim.api.nvim_feedkeys(vim.keycode(map.rhs), map.noremap == 1 and "n" or "m", false)
+	end
+end
+
+---@param buf integer
 local function keymaps(buf)
 	local function map(modes, lhs, fn, desc)
 		vim.keymap.set(modes, lhs, fn, { buffer = buf, silent = true, noremap = true, desc = "Kcrew: " .. desc })
@@ -286,6 +378,23 @@ local function keymaps(buf)
 			require("kcrew.ui.chat").stop(id.key)
 		end
 	end, "stop the turn")
+	map("n", "<Esc>", function()
+		local id = M.identity(buf)
+		if id and vim.fn.pumvisible() == 0 and chats.busy(id.key) then
+			return require("kcrew.ui.chat").stop(id.key)
+		end
+		plain_escape()
+	end, "stop the turn")
+	map("n", "<Up>", function()
+		arrow(buf, 1, function(row)
+			return row == 1
+		end)
+	end, "older message (on the first line)")
+	map("n", "<Down>", function()
+		arrow(buf, -1, function(row, last)
+			return row == last
+		end)
+	end, "newer message (on the last line)")
 	map("n", "q", function()
 		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
 			vim.cmd.close()
@@ -359,7 +468,17 @@ local function buffer_for(slug)
 		group = group,
 		buffer = buf,
 		callback = function()
+			if browsing[buf] and draft(buf) ~= browsing[buf].text then
+				browsing[buf] = nil
+			end
 			refresh(buf)
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufLeave", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			browsing[buf] = nil
 		end,
 	})
 	vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {
@@ -550,6 +669,7 @@ end
 
 function M.reset()
 	buffers = {}
+	browsing = {}
 end
 
 return M

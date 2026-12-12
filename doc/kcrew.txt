@@ -274,8 +274,13 @@ above, right (Insert mode is left first; smart-splits is used when installed;
 see `input.window_keys`, which gives <C-j> back its new line). The box is
 bound to one chat and its title bar names it: it follows the chat window to
 another bot, and closes with it. A message is refused if the chat beside the
-box is not the one the box is for. <C-CR> and <C-s> also send, <C-c> stops
-the turn, `q` closes (the draft is kept).
+box is not the one the box is for. <C-CR> and <C-s> also send, <C-c> and, in
+Normal mode, <Esc> stop the turn (<Esc> does its usual job when the bot is
+idle), `q` closes (the draft is kept). In Normal mode, <Up> on the first line
+shows the previous message you sent to this bot (again for older ones), <Down>
+on the last line goes back toward the newest and then to the draft you had
+before. Typing in a recalled message makes it your draft; leaving the box ends
+the browsing. Elsewhere in the text the arrows move the cursor.
 
                                                                  *kcrew-files*
 Typing `@` at the start of a line or after a space, then a character, opens a

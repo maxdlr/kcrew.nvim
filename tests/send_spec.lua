@@ -214,6 +214,31 @@ describe("kcrew.ui.send", function()
 		assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("mod.lua:1-2", 1, true))
 	end)
 
+	it("goes to the window that already shows the bot, in any tab, instead of a new split", function()
+		local chat = require("kcrew.ui.chat")
+		local opened = 0
+		chat.open = function()
+			opened = opened + 1
+		end
+		local chat_buf = vim.api.nvim_create_buf(false, true)
+		chat.identity = function(buf)
+			return buf == chat_buf and { kind = "bot", key = "mate" } or nil
+		end
+		vim.api.nvim_win_set_buf(0, chat_buf)
+		local chat_win = vim.api.nvim_get_current_win()
+		chat.window_for = function()
+			return chat_win
+		end
+		local chat_tab = vim.api.nvim_get_current_tabpage()
+		vim.cmd.tabnew()
+		edit("mod.lua")
+		send.run("file", "mate")
+		assert.are.equal(0, opened)
+		assert.are.equal(chat_tab, vim.api.nvim_get_current_tabpage())
+		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("bot/mate/input", 1, true))
+		vim.cmd("silent! tabonly")
+	end)
+
 	it("send_file() refuses a denied file", function()
 		require("kcrew.ui.chat").last_slug = "mate"
 		edit(".env")
