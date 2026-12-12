@@ -316,10 +316,7 @@ end
 ---@return boolean
 function M.wants_placeholder(chat)
 	local phase = M.phase(chat)
-	if
-		not phase
-		or not (phase.kind == "sending" or phase.kind == "waiting" or phase.kind == "thinking" or phase.kind == "tool")
-	then
+	if not phase or not (phase.kind == "waiting" or phase.kind == "thinking" or phase.kind == "tool") then
 		return false
 	end
 	if chat.stream and #chat.stream.parts > 0 then

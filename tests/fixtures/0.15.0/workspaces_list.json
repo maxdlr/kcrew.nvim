@@ -1,0 +1,8 @@
+{
+  "_derived_from": "kiro_crew/dashboard/file_api/workspaces.py api_workspaces (GET /api/workspaces); values synthetic",
+  "workspaces": [
+    { "name": "default", "path": "workspace", "is_default": true },
+    { "name": "shared", "path": "/srv/example/shared", "is_default": false }
+  ],
+  "default": "default"
+}

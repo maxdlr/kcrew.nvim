@@ -61,6 +61,12 @@ function M.items(bot)
 					end
 				end)
 			end, "app"),
+			entry("Dashboard", "what waits for you, goals, work, links", function()
+				require("kcrew.ui.inspect").open(bot.slug, "dashboard")
+			end, "dashboard"),
+			entry("Artifacts", "documents the bot saved", function()
+				require("kcrew.ui.artifacts").open_list(bot.slug)
+			end, "artifacts"),
 			entry("Inspect the bot", "briefing, rules, goals, activity", function()
 				require("honcho").menu("Inspect · " .. bot.display, require("kcrew.ui.inspect").menu_items(bot.slug))
 			end, "inspect"),
@@ -132,6 +138,7 @@ end
 ---@field question boolean A question waits for an answer
 ---@field tool boolean The cursor is on a tool call
 ---@field card boolean The message under the cursor is a card that waits for a decision
+---@field options "active"|"old"|nil The message under the cursor ends with `[OPTIONS: ...]`
 ---@field busy boolean A turn is running
 ---@field message string? Role of the message under the cursor
 ---@field block boolean The cursor is in a code block
@@ -148,6 +155,8 @@ end
 ---@field answer fun()
 ---@field dismiss fun()
 ---@field decline_card fun()
+---@field apply_card fun()
+---@field options fun()
 ---@field stop fun()
 ---@field open_ref fun()
 ---@field copy_block fun()
@@ -160,6 +169,7 @@ end
 ---@field fresh_start fun()
 ---@field fork fun()
 ---@field inspect fun()
+---@field dashboard fun()
 ---@field search fun()
 ---@field rename fun()
 ---@field model fun()
@@ -187,10 +197,20 @@ function M.chat_items(ctx, act)
 		add(waiting, "Dismiss the question", "gx", act.dismiss, "dismiss")
 	end
 	if ctx.card then
+		add(waiting, "Apply the card", "shows it; the app applies it", act.apply_card, "approve")
 		add(waiting, "Decline the card", "gc · the bot is told; nothing is applied", act.decline_card, "decline")
 	end
 	if ctx.busy then
 		add(waiting, "Stop the turn", "<C-c>", act.stop, "stop")
+	end
+	if ctx.options then
+		add(
+			cursor,
+			ctx.options == "active" and "Reply with an option" or "Old options of this answer",
+			"<CR> on the options · the choice goes to the message box",
+			act.options,
+			"answer"
+		)
 	end
 	if ctx.tool then
 		add(cursor, "Show details", "input and output of the tool call", act.tool_detail, "details")
@@ -225,6 +245,7 @@ function M.chat_items(ctx, act)
 		add(bot, "Change the model", nil, act.model, "model")
 		add(bot, "Close the conversation", "asks for confirmation", act.close, "close")
 	else
+		add(bot, "Dashboard", "what waits for you, goals, work, links", act.dashboard, "dashboard")
 		add(bot, "Inspect this bot", "briefing, rules, goals, activity", act.inspect, "inspect")
 		if not ctx.tool then
 			add(bot, "Open in the app", "go · opens the bot in the app", act.open_in_app, "app")
@@ -253,6 +274,19 @@ function M.launcher_items(ctx)
 	if ctx.bot then
 		table.insert(chat, entry("Chat", ctx.bot.display, run("chat"), "chat"))
 	end
+	table.insert(chat, entry("New bot", "name, goal, workspace", run("new"), "new"))
+	table.insert(
+		chat,
+		entry("New chat", "default agent, no title", function()
+			require("kcrew").new_chat()
+		end, "newchat")
+	)
+	table.insert(
+		chat,
+		entry("New chat...", "choose the agent and a title", function()
+			require("kcrew").new_chat({ pick = true })
+		end, "newchat")
+	)
 	table.insert(chat, entry("Bots", "picker", run("bots"), "bots"))
 	table.insert(chat, entry("Chats", "conversations", run("chats"), "chats"))
 	if ctx.closed then
@@ -267,6 +301,10 @@ function M.launcher_items(ctx)
 	if ctx.diagnostics then
 		table.insert(write, entry("Send the diagnostics to a bot", nil, run("send", "diagnostics"), "diagnostics"))
 	end
+	if ctx.bot then
+		table.insert(reads, entry("Dashboard", ctx.bot.display, run("inspect", "dashboard " .. ctx.bot.slug), "dashboard"))
+	end
+	table.insert(reads, entry("Artifacts", "picker", run("artifacts"), "artifacts"))
 	table.insert(reads, entry("Usage", "credits spent", run("usage"), "usage"))
 	table.insert(reads, entry("Lessons", "read-only", run("lessons"), "lessons"))
 	table.insert(reads, entry("Scheduled jobs", "read-only", run("crons"), "crons"))

@@ -1,0 +1,12 @@
+{
+  "slug": "weekly-report",
+  "name": "Weekly report",
+  "kind": "markdown",
+  "tags": ["report"],
+  "version": 3,
+  "updated_at": "2026-12-11T09:30:15.123456+00:00",
+  "pinned": true,
+  "content": "# Weekly report\n\n- shipped the example\n- fixed `a.lua:2`\n",
+  "content_token": "tok",
+  "events": []
+}

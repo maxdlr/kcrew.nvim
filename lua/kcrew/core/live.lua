@@ -215,6 +215,31 @@ for_chat("chat_done", function(chat)
 	chats.turn_done(chat.slug)
 end)
 
+---Frames of every slot say what it does: the running indicator lists conversations that are not open.
+---@type table<string, fun(slot: string, data: table)>
+local TRACK = {
+	chat_status = function(slot, data)
+		if type(data.status) == "string" then
+			sessions.note(slot, "status", data.status)
+		end
+	end,
+	tool_call = function(slot, data)
+		local title = type(data.tool) == "string" and data.tool ~= "" and data.tool:sub(1, 60) or "a tool"
+		sessions.note(slot, "tool", { id = tostring(data.tool_call_id), title = title })
+	end,
+	tool_result = function(slot, data)
+		if data.final == true then
+			sessions.note(slot, "tool_done", tostring(data.tool_call_id))
+		end
+	end,
+	chat_chunk = function(slot)
+		sessions.note(slot, "writing")
+	end,
+	chat_done = function(slot)
+		sessions.note(slot, "done")
+	end,
+}
+
 ---@param text string
 local function on_message(text)
 	local frame = frames.decode(text)
@@ -228,6 +253,10 @@ local function on_message(text)
 			log.info("live", "unknown frame type: " .. frame.type)
 		end
 		status.unknown[frame.type] = (status.unknown[frame.type] or 0) + 1
+	end
+	local slot = frames.slot_of(frame.data)
+	if slot and TRACK[frame.type] then
+		TRACK[frame.type](slot, frame.data)
 	end
 	local handler = HANDLERS[frame.type]
 	if handler then

@@ -1,0 +1,42 @@
+{
+  "conductor": { "slot_key": "member-mate.memory-member-mate-00000000000000000000000000000065", "goal": "Ship the example release" },
+  "conductor_alive": "idle",
+  "conductor_working": false,
+  "items": [
+    {
+      "item_id": "it_synthetic_1",
+      "title": "Fix the parser",
+      "state": "open",
+      "status": "question",
+      "summary": "Which option do you prefer?",
+      "artifacts": { "report": "weekly-report", "log": "https://example.com/ci/1", "note": "notes.md" },
+      "pr": 12,
+      "awaits_person": true,
+      "alive": "idle",
+      "outstanding": true,
+      "terminal": false,
+      "ask": { "what": "Merge or wait?", "why": "CI is green", "options": [{ "label": "Merge", "outcome": "" }] },
+      "events": [
+        { "id": "e1", "ts": "2026-12-11T09:00:00+00:00", "item_id": "it_synthetic_1", "kind": "report", "status": "question", "text": "Need a decision" }
+      ]
+    },
+    {
+      "item_id": "it_synthetic_2",
+      "title": "Write the docs",
+      "state": "accepted",
+      "status": "done",
+      "summary": "",
+      "artifacts": {},
+      "alive": "closed",
+      "terminal": true,
+      "awaits_person": false,
+      "events": [
+        { "id": "e2", "ts": "2026-12-11T08:00:00+00:00", "item_id": "it_synthetic_2", "kind": "report", "status": "done", "text": "Done" }
+      ]
+    }
+  ],
+  "asks": {},
+  "pr_facts": { "it_synthetic_1": { "label": "PR #12", "url": "https://example.com/pr/12", "reads": {} } },
+  "run": {},
+  "take_over_available": false
+}

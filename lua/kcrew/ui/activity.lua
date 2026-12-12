@@ -55,13 +55,78 @@ local function running_label(count)
 	return string.format("%d running", count)
 end
 
----@return string Spinner and count of the running conversations, empty when none runs
-function M.running_text()
-	local count = sessions.running_count()
-	if count == 0 then
+---@param seconds integer
+---@return string `20s`, `1m12s`
+local function clock_text(seconds)
+	if seconds < 60 then
+		return string.format("%ds", seconds)
+	end
+	return string.format("%dm%02ds", math.floor(seconds / 60), seconds % 60)
+end
+
+---@param item KcrewRunningItem
+---@param opts { elapsed: boolean, title: integer }
+---@return string? Empty of information (only the count is known): nil
+local function entry(item, opts)
+	local title = item.title ~= "" and format.truncate(item.title, opts.title) or nil
+	local step = item.step and format.truncate(item.step, opts.title + 10) or nil
+	local elapsed = opts.elapsed and item.started and clock_text(math.max(0, os.time() - item.started)) or nil
+	local what = title and step and (title .. ": " .. step) or title or step
+	if what and elapsed then
+		return what .. " " .. elapsed
+	end
+	return what
+end
+
+---Long form: fits `width` by dropping the elapsed time first, then shortening the titles, then showing fewer
+---conversations followed by `+N more`.
+---@param width integer? Display columns available; nil for no limit
+---@return string text Spinner and count, then what each running conversation does; empty when none runs
+function M.running_text(width)
+	local items = sessions.running_items()
+	if #items == 0 then
 		return ""
 	end
-	return frame_at(step) .. " " .. running_label(count)
+	local head = frame_at(step) .. " " .. running_label(#items)
+	local function build(count, opts)
+		local parts = {}
+		for index = 1, count do
+			table.insert(parts, entry(items[index], opts))
+		end
+		if #parts == 0 then
+			return nil
+		end
+		local more = #items > count and (" +" .. (#items - count) .. " more") or ""
+		return head .. "  " .. table.concat(parts, " | ") .. more
+	end
+	local variants = {
+		{ elapsed = true, title = 24 },
+		{ elapsed = false, title = 24 },
+		{ elapsed = false, title = 16 },
+		{ elapsed = false, title = 10 },
+		{ elapsed = false, title = 6 },
+	}
+	for count = #items, 1, -1 do
+		for _, opts in ipairs(count == #items and variants or { variants[#variants] }) do
+			local text = build(count, opts)
+			if text and (not width or vim.fn.strdisplaywidth(text) <= width) then
+				return text
+			end
+		end
+	end
+	return head
+end
+
+---Short form, for the statusline and the title: spinner, count and the step of the first conversation.
+---@return string Empty when none runs
+function M.running_short()
+	local items = sessions.running_items()
+	if #items == 0 then
+		return ""
+	end
+	local text = frame_at(step) .. " " .. running_label(#items)
+	local first = items[1].step
+	return first and (text .. ": " .. format.truncate(first, 24)) or text
 end
 
 ---@param phase KcrewPhase
@@ -186,7 +251,7 @@ function M.paint()
 			show(win, M.text(phase, step, running))
 		elseif running > 0 then
 			seen[win] = true
-			show(win, string.format(" %s ", M.running_text()), "KcrewRunning")
+			show(win, string.format(" %s ", M.running_text(vim.api.nvim_win_get_width(win) - 4)), "KcrewRunning")
 		end
 	end)
 	if running > 0 or shown_running > 0 then

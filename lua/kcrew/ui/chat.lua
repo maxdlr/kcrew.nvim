@@ -195,6 +195,16 @@ local function restore(win, view, anchor)
 end
 
 ---@param buf integer
+---@return integer? Columns of the widest window that shows the chat
+local function chat_width(buf)
+	local width
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		width = math.max(width or 0, vim.api.nvim_win_get_width(win) - 6)
+	end
+	return width and math.max(width, 20) or nil
+end
+
+---@param buf integer
 function M.render(buf)
 	local view = view_of(buf)
 	if not view or not vim.api.nvim_buf_is_valid(buf) then
@@ -209,6 +219,7 @@ function M.render(buf)
 		cards = require("kcrew.core.cards").all(),
 		placeholder = chats.wants_placeholder(chat),
 		markdown = require("kcrew.config").get().chat.markdown,
+		width = chat_width(buf),
 	})
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
@@ -625,6 +636,44 @@ local function pending_card(message)
 	return card and card.status == "pending" and card or nil
 end
 
+---@param buf integer
+---@param lnum integer?
+---@param id string? Match the options of this message instead of a line
+---@return KcrewOptionLine?
+local function options_at(buf, lnum, id)
+	local view = view_of(buf)
+	for _, entry in ipairs(view and view.rendered and view.rendered.options or {}) do
+		if (id and entry.id == id) or (lnum and lnum >= entry.first and lnum <= entry.last) then
+			return entry
+		end
+	end
+	return nil
+end
+
+---One reply to pick: it goes to the message box as a draft, never sent.
+---@param slug string
+---@param entry KcrewOptionLine
+local function options_menu(slug, entry)
+	local items = {}
+	if not entry.active then
+		table.insert(items, {
+			label = "These options are old: a newer answer came since",
+			action = false,
+		})
+	end
+	for _, label in ipairs(entry.labels) do
+		table.insert(items, {
+			label = label,
+			desc = entry.active and "goes to the message box" or "old option",
+			icon = icon("answer"),
+			action = function()
+				require("kcrew.ui.input").open(slug, { draft = label })
+			end,
+		})
+	end
+	require("honcho").menu(entry.active and "Reply with…" or "Old options", items)
+end
+
 ---@param card KcrewCard?
 local function decline_card(card)
 	if not card then
@@ -646,6 +695,55 @@ local function decline_card(card)
 			end,
 		},
 	})
+end
+
+---The gateway applies a card only for the app itself, one step after the other: here the card is read, then
+---opened in the app or declined.
+---@param card KcrewCard?
+---@param buf integer
+local function card_menu(card, buf)
+	if not card then
+		return notify("Chat", "Put the cursor on a card that waits for a decision.", vim.log.levels.INFO)
+	end
+	local items = {
+		{ label = "Card · " .. (card.title ~= "" and card.title or card.kind), action = false },
+		{ label = "Risk: " .. (card.risk ~= "" and card.risk or "normal"), action = false },
+	}
+	if card.reason ~= "" then
+		table.insert(items, { label = "Why: " .. require("kcrew.ui.format").truncate(card.reason, 120), action = false })
+	end
+	for _, change in ipairs(card.changes) do
+		for _, line in ipairs(render.change_lines(change)) do
+			table.insert(items, { label = line, action = false })
+		end
+	end
+	table.insert(items, require("kcrew.ui.menus").separator())
+	table.insert(items, {
+		label = "Apply here",
+		icon = icon("approve"),
+		disabled = "only the app applies a card",
+		action = function() end,
+	})
+	table.insert(items, {
+		label = "Open in the app to apply",
+		desc = "the card waits in the chat of the bot",
+		icon = icon("app"),
+		color = "success",
+		action = function()
+			open_in_app(buf)
+		end,
+	})
+	table.insert(items, {
+		label = "Decline",
+		desc = "the bot is told; nothing is applied",
+		icon = icon("decline"),
+		color = "danger",
+		action = function()
+			decline_card(card)
+		end,
+	})
+	table.insert(items, { label = "Keep it", icon = icon("keep"), action = function() end })
+	require("honcho").menu("Apply a card?", items)
 end
 
 ---@param message KcrewMessage?
@@ -686,6 +784,7 @@ local function menu(buf)
 		end
 	end
 	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
+	local reply_options = span and options_at(buf, nil, span.id) or nil
 	local menus = require("kcrew.ui.menus")
 	local ctx = {
 		approval = chat.approval ~= nil,
@@ -698,6 +797,7 @@ local function menu(buf)
 		refs = has_references(lines, span),
 		tool = message ~= nil and message.role == "tool" and message.tool ~= nil,
 		card = pending_card(message) ~= nil,
+		options = reply_options and (reply_options.active and "active" or "old") or nil,
 		conversation = chat.conversation == true,
 		fork = fork_scope(message, chat),
 		nav = menus.nav_context(slug, true),
@@ -754,6 +854,17 @@ local function menu(buf)
 		end,
 		decline_card = function()
 			decline_card(pending_card(message))
+		end,
+		apply_card = function()
+			card_menu(pending_card(message), buf)
+		end,
+		options = function()
+			if reply_options then
+				options_menu(slug, reply_options)
+			end
+		end,
+		dashboard = function()
+			require("kcrew.ui.inspect").open(slug, "dashboard")
 		end,
 		inspect = function()
 			require("honcho").menu("Inspect · " .. bot_name(slug), require("kcrew.ui.inspect").menu_items(slug))
@@ -828,8 +939,13 @@ local function keymaps(buf)
 		vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "Kcrew: " .. desc })
 	end
 	map("<CR>", function()
+		local view = view_of(buf)
+		local entry = view and options_at(buf, vim.fn.line("."))
+		if view and entry then
+			return options_menu(view.slug, entry)
+		end
 		menu(buf)
-	end, "message actions")
+	end, "message actions, or the options of the answer")
 	map("]m", function()
 		jump(buf, 1)
 	end, "next message")

@@ -1,5 +1,6 @@
 local format = require("kcrew.ui.format")
 local markdown = require("kcrew.ui.markdown")
+local options = require("kcrew.ui.options")
 local refs = require("kcrew.ui.refs")
 
 local M = {}
@@ -28,6 +29,14 @@ local UNKNOWN_WIDTH = 80
 ---@field index KcrewSpan[]
 ---@field unknown integer Messages with a role this plugin does not know
 ---@field markdown { first: integer, last: integer }[] Body lines of the assistant messages, when they are rendered as markdown
+---@field options KcrewOptionLine[] The `[OPTIONS: ...]` markers of the answers, drawn as pills
+
+---@class KcrewOptionLine
+---@field id string Message that carries the marker
+---@field first integer 1-based first line of the pills
+---@field last integer
+---@field labels string[]
+---@field active boolean Only the marker of the last answer is active
 
 ---@class KcrewRenderOpts
 ---@field bot_name string
@@ -37,6 +46,7 @@ local UNKNOWN_WIDTH = 80
 ---@field placeholder boolean? Reserve the place of the answer the bot is about to write
 ---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
 ---@field now integer? Epoch seconds
+---@field width integer? Columns the pills of the options wrap to (80 by default)
 
 ---@param ts integer?
 ---@param now integer
@@ -103,6 +113,9 @@ end
 ---@field lines string[]
 ---@field marks KcrewMark[]
 ---@field markdown { first: integer, last: integer }[]
+---@field options KcrewOptionLine[]
+---@field width integer
+---@field active_id string? The answer whose options can be picked
 
 ---@param builder KcrewBuilder
 ---@param line string
@@ -145,22 +158,30 @@ local function push_tool(builder, tool)
 	)
 end
 
+---@param change KcrewCardChange
+---@return string[] The rows of one change: `label: before -> after`, or the added and removed items
+function M.change_lines(change)
+	if #change.add > 0 or #change.remove > 0 then
+		local lines = { "  " .. change.label .. ":" }
+		for _, item in ipairs(change.add) do
+			table.insert(lines, "    + " .. format.truncate(item, UNKNOWN_WIDTH))
+		end
+		for _, item in ipairs(change.remove) do
+			table.insert(lines, "    - " .. format.truncate(item, UNKNOWN_WIDTH))
+		end
+		return lines
+	elseif change.before or change.after then
+		local line = change.before and (change.before .. " → " .. (change.after or "(removed)")) or change.after or ""
+		return { "  " .. change.label .. ": " .. format.truncate(line, UNKNOWN_WIDTH) }
+	end
+	return { "  " .. change.label }
+end
+
 ---@param builder KcrewBuilder
 ---@param change KcrewCardChange
 local function push_change(builder, change)
-	if #change.add > 0 or #change.remove > 0 then
-		push(builder, "  " .. change.label .. ":", "KcrewToolDetail")
-		for _, item in ipairs(change.add) do
-			push(builder, "    + " .. format.truncate(item, UNKNOWN_WIDTH), "KcrewToolDetail")
-		end
-		for _, item in ipairs(change.remove) do
-			push(builder, "    - " .. format.truncate(item, UNKNOWN_WIDTH), "KcrewToolDetail")
-		end
-	elseif change.before or change.after then
-		local line = change.before and (change.before .. " → " .. (change.after or "(removed)")) or change.after or ""
-		push(builder, "  " .. change.label .. ": " .. format.truncate(line, UNKNOWN_WIDTH), "KcrewToolDetail")
-	else
-		push(builder, "  " .. change.label, "KcrewToolDetail")
+	for _, line in ipairs(M.change_lines(change)) do
+		push(builder, line, "KcrewToolDetail")
 	end
 end
 
@@ -196,7 +217,7 @@ local function push_card(message, detail, now, builder)
 		local left = detail and detail.expires_at and (detail.expires_at - now) or nil
 		local expiry = left and left > 0 and string.format(" · answer within %s", (format.ago(left, 0):gsub(" ", "")))
 			or ""
-		push(builder, "  gc decline · go open in the app to apply" .. expiry, "KcrewNotice")
+		push(builder, "  <CR> apply or decline · gc decline · go open in the app" .. expiry, "KcrewNotice")
 	end
 end
 
@@ -216,7 +237,8 @@ local function push_message(message, opts, now, builder)
 			head = head .. " · " .. message.via
 		end
 		push(builder, vim.trim(head), role == "user" and "KcrewUser" or "KcrewBot")
-		local body = split(message.text)
+		local marker = role == "assistant" and not message.streaming and options.parse(message.text) or nil
+		local body = split(marker and marker.body or message.text)
 		local markdown_body = role == "assistant" and opts.markdown
 		if markdown_body then
 			body = markdown.align_tables(body)
@@ -228,6 +250,18 @@ local function push_message(message, opts, now, builder)
 		end
 		if markdown_body then
 			table.insert(builder.markdown, { first = first, last = #builder.lines })
+		end
+		if marker then
+			local active = builder.active_id == message.id
+			local group = active and "KcrewOption" or "KcrewOptionOld"
+			local pills_first = #builder.lines + 1
+			for _, pill in ipairs(options.pills(marker.labels, builder.width)) do
+				push(builder, pill, group)
+			end
+			table.insert(
+				builder.options,
+				{ id = message.id, first = pills_first, last = #builder.lines, labels = marker.labels, active = active }
+			)
 		end
 	elseif role == "tool" and message.tool then
 		push_tool(builder, message.tool)
@@ -289,8 +323,14 @@ end
 ---@return KcrewRendered
 function M.build(messages, opts)
 	local now = opts.now or os.time()
-	local builder = { lines = {}, marks = {}, markdown = {} }
+	local builder = { lines = {}, marks = {}, markdown = {}, options = {}, width = opts.width or UNKNOWN_WIDTH }
 	local index, unknown = {}, 0
+	for position = #messages, 1, -1 do
+		if messages[position].role == "assistant" and not messages[position].pending then
+			builder.active_id = messages[position].id
+			break
+		end
+	end
 	for position, message in ipairs(messages) do
 		if position > 1 and not (message.role == "tool" and messages[position - 1].role == "tool") then
 			push(builder, "")
@@ -335,6 +375,7 @@ function M.build(messages, opts)
 		index = index,
 		unknown = unknown,
 		markdown = builder.markdown,
+		options = builder.options,
 	}
 end
 

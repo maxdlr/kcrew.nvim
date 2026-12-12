@@ -1,0 +1,5 @@
+{
+  "_derived_from": "kiro_crew/dashboard/agent_admin/crew_records.py (409 on a taken name); values synthetic",
+  "error": "Agent 'release-bot' already exists",
+  "code": "agent_exists"
+}

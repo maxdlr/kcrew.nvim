@@ -1,0 +1,50 @@
+{
+  "slug": "mate",
+  "member": "mate",
+  "goals": [
+    {
+      "id": "g_synthetic_1",
+      "text": "Keep the example project healthy and release it every month.",
+      "created_at": 1796990400.0,
+      "updated_at": 1796990400.0,
+      "updated_by": "owner",
+      "number": 1
+    }
+  ],
+  "key_results": [
+    {
+      "id": "kr_synthetic_1",
+      "text": "Open bugs",
+      "target": "10",
+      "current": "4",
+      "goal_ids": ["g_synthetic_1"],
+      "updated_at": 1796990500.0,
+      "readings": [{ "value": "4", "at": 1796990500.0 }]
+    },
+    {
+      "id": "kr_synthetic_2",
+      "text": "Coverage",
+      "target": "80%",
+      "current": "60%",
+      "goal_ids": [],
+      "updated_at": 1796990500.0,
+      "readings": []
+    },
+    {
+      "id": "kr_synthetic_3",
+      "text": "Mood",
+      "target": "good",
+      "current": "fine",
+      "goal_ids": [],
+      "updated_at": 0.0,
+      "readings": []
+    }
+  ],
+  "schedules": {},
+  "reports": [
+    { "kind": "weekly", "slug": "weekly-report", "title": "Week 50", "at": 1796990600.0 }
+  ],
+  "removed_key_result": null,
+  "removed_goal": null,
+  "spend": { "credits": 1.5 }
+}

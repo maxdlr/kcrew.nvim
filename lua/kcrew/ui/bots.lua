@@ -116,6 +116,12 @@ function M.picker()
 					require("kcrew.ui.menus").open(item.bot)
 				end)
 			end,
+			kcrew_new = function(picker)
+				picker:close()
+				vim.schedule(function()
+					require("kcrew").new_bot()
+				end)
+			end,
 			kcrew_refresh = function(picker)
 				bots.refresh(function(_, message)
 					if message then
@@ -130,6 +136,7 @@ function M.picker()
 				keys = {
 					["<A-d>"] = { "kcrew_vsplit", mode = { "n", "i" }, desc = "Open in a vertical split" },
 					["<C-a>"] = { "kcrew_menu", mode = { "n", "i" }, desc = "Actions" },
+					["<C-n>"] = { "kcrew_new", mode = { "n", "i" }, desc = "New bot" },
 					["<C-r>"] = { "kcrew_refresh", mode = { "n", "i" }, desc = "Refresh" },
 				},
 			},
@@ -137,6 +144,7 @@ function M.picker()
 				keys = {
 					["<A-d>"] = { "kcrew_vsplit", desc = "Open in a vertical split" },
 					["<C-a>"] = { "kcrew_menu", desc = "Actions" },
+					["<C-n>"] = { "kcrew_new", desc = "New bot" },
 					["<C-r>"] = { "kcrew_refresh", desc = "Refresh" },
 				},
 			},

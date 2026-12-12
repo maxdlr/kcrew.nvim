@@ -29,6 +29,8 @@ local M = {}
 ---@field needs_input boolean
 ---@field unread boolean
 ---@field approval KcrewApproval? Tool call waiting for a decision
+---@field title string Title of the conversation, empty when unknown
+---@field started integer? Epoch seconds the running turn began, when the gateway stamps it
 
 ---@param value any
 ---@return string
@@ -104,6 +106,12 @@ function M.decode_slots(payload)
 				pending_approval = row.pending_approval == true,
 				needs_input = row.needs_input == true,
 				unread = text(row.unread_ts) ~= "",
+				title = text(row.title),
+				started = row.running == true
+						and type(row.run_started_ts) == "number"
+						and row.run_started_ts > 0
+						and math.floor(row.run_started_ts)
+					or nil,
 				approval = row.pending_approval == true and approvals.decode(row.pending_approval_info) or nil,
 			}
 		end
@@ -178,6 +186,77 @@ function M.list(cb)
 			slots, slots_err = nil, errors.new("E_PROTOCOL", "Bots", "the slot list answered HTTP " .. response.status)
 		end
 		settle()
+	end)
+end
+
+---@param response KcrewHttpResponse
+---@param fallback string
+---@return KcrewGatewayError err Carries the message of the gateway
+---@return string? code Machine code of the gateway (`agent_exists`, ...)
+local function refusal(response, fallback)
+	local body = type(response.json) == "table" and response.json or {}
+	local message = type(body.error) == "string" and body.error ~= "" and body.error
+		or (fallback .. ": HTTP " .. response.status)
+	local code = type(body.code) == "string" and body.code or nil
+	local kind = (response.status == 401 or response.status == 403) and "E_AUTH" or "E_PROTOCOL"
+	return errors.new(kind, "Bots", message), code
+end
+
+---@class KcrewNewBot
+---@field name string Config key of the bot: what `member` carries in the routes of its goals
+---@field member_id string
+---@field warnings string[]
+
+---Creates a bot on the built-in `kirocrew` agent (`POST /api/agents`, owner only).
+---@param opts { name: string, workspace: string?, request_id: string? } Without a workspace the bot gets one of its own
+---@param cb fun(bot: KcrewNewBot?, err: KcrewGatewayError?, code: string?)
+function M.create(opts, cb)
+	local body = { name = opts.name, kiro_agent = "kirocrew", request_id = opts.request_id }
+	if opts.workspace and opts.workspace ~= "" then
+		body.workspace = opts.workspace
+	end
+	client.request({ method = "POST", path = "/api/agents", auth = "cookie", json = body }, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		local json = response.json
+		if response.status ~= 200 then
+			local failure, code = refusal(response, "the bot was not created")
+			return cb(nil, failure, code)
+		end
+		if type(json) ~= "table" or type(json.name) ~= "string" or json.name == "" then
+			return cb(nil, errors.new("E_PROTOCOL", "Bots", "the gateway did not name the new bot"))
+		end
+		local warnings = {}
+		for _, warning in ipairs(type(json.warnings) == "table" and json.warnings or {}) do
+			if type(warning) == "string" then
+				table.insert(warnings, warning)
+			end
+		end
+		cb({ name = json.name, member_id = text(json.member_id), warnings = warnings }, nil)
+	end)
+end
+
+---Adds a goal to a bot (`PUT /api/members/{slug}/goals/long-term`, owner only: the route of the Goals tab).
+---@param bot { slug: string, name: string }
+---@param goal string
+---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
+function M.set_goal(bot, goal, cb)
+	client.request({
+		method = "PUT",
+		path = "/api/members/" .. bot.slug:gsub("[^%w%-%._~]", function(char)
+			return string.format("%%%02X", char:byte())
+		end) .. "/goals/long-term",
+		auth = "cookie",
+		json = { member = bot.name, long_term = goal },
+	}, function(response, err)
+		if err or not response then
+			return cb(nil, err)
+		end
+		if response.status ~= 200 then
+			return cb(nil, (refusal(response, "the goal was not saved")))
+		end
+		cb(true, nil)
 	end)
 end
 

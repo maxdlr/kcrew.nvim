@@ -1,0 +1,7 @@
+{
+  "_derived_from": "kiro_crew/dashboard/agent_admin/crew_records.py _created_response (POST /api/agents); values synthetic",
+  "ok": true,
+  "name": "release-bot",
+  "memory_store": "member-release-bot",
+  "member_id": "release-bot-0001"
+}

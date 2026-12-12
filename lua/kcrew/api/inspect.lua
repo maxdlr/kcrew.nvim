@@ -118,6 +118,36 @@ function M.decode_activity(payload)
 	return entries, nil
 end
 
+---@class KcrewKeyResult
+---@field text string
+---@field target string
+---@field current string Latest reading, empty when none
+---@field updated integer?
+
+---@param row any A row of `key_results`
+---@return KcrewKeyResult?
+function M.decode_key_result(row)
+	if type(row) ~= "table" or type(row.text) ~= "string" then
+		return nil
+	end
+	return { text = row.text, target = text(row.target), current = text(row.current), updated = seconds(row.updated_at) }
+end
+
+---@class KcrewGoalReport
+---@field kind string `weekly` or `monthly`
+---@field slug string Slug of the artifact that holds it
+---@field title string
+---@field at integer?
+
+---@param row any A row of `reports`
+---@return KcrewGoalReport?
+function M.decode_report(row)
+	if type(row) ~= "table" or type(row.slug) ~= "string" or row.slug == "" then
+		return nil
+	end
+	return { kind = text(row.kind), slug = row.slug, title = text(row.title), at = seconds(row.at) }
+end
+
 ---@type table<KcrewInspectKind, fun(payload: any): any, KcrewGatewayError?>
 local DECODERS = {
 	briefing = M.decode_briefing,

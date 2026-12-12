@@ -209,6 +209,23 @@ describe("loading states", function()
 			assert.is_true(found)
 		end)
 
+		it("shows sending on the message sent, not as the answer of the bot", function()
+			local ui = require("kcrew.ui.chat")
+			ui.reset()
+			ui.open("mate")
+			support.wait(function()
+				return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] ~= "Loading…"
+			end)
+			local buf = vim.api.nvim_get_current_buf()
+			chat_api.send = function() end
+			chats.send("mate", "hello feed", function() end)
+			assert.is_false(chats.wants_placeholder(chats.get("mate")))
+			activity.paint()
+			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, activity.INLINE_NAMESPACE, 0, -1, { details = true })) do
+				assert.is_nil(mark[4].virt_text[1][1]:find("Sending", 1, true))
+			end
+		end)
+
 		it("starts by itself when a message is being sent, and stops by itself", function()
 			local ui = require("kcrew.ui.chat")
 			ui.reset()

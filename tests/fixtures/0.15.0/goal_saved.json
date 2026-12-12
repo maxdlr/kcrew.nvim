@@ -1,0 +1,9 @@
+{
+  "_derived_from": "kiro_crew/dashboard/handlers/member_goals.py api_member_goals_long_term (PUT /api/members/{slug}/goals/long-term); values synthetic",
+  "ok": true,
+  "slug": "release-bot",
+  "member": "release-bot",
+  "goal_id": "g_synthetic_1",
+  "goals": [{ "id": "g_synthetic_1", "text": "Ship a release every month.", "number": 1 }],
+  "key_results": []
+}

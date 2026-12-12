@@ -45,6 +45,17 @@ function M.open_member(name, cb)
 	open_url("kirocrew://members?member=" .. encode(name), cb)
 end
 
+---@param key string Slot key of a chat: letters, digits, `.`, `_`, `:` and `-`, as the app accepts it
+---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
+function M.open_session(key, cb)
+	if type(key) ~= "string" or #key > 200 or not key:match("^%w[%w%._:%-]*$") then
+		return vim.schedule(function()
+			cb(nil, errors.new("E_PROTOCOL", "App", "no chat to open"))
+		end)
+	end
+	open_url("kirocrew://chat?sid=" .. encode(key), cb)
+end
+
 ---Starts the app without waiting for its gateway. macOS opens it by bundle id; elsewhere the URL scheme does.
 ---@param cb fun(ok: boolean?, err: KcrewGatewayError?)
 function M.launch(cb)

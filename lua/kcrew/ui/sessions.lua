@@ -75,6 +75,17 @@ function M.ask_title(agent)
 	end)
 end
 
+---A conversation on the default agent, with no title: opened with its message box focused.
+function M.quick()
+	sessions.create({}, function(session, message)
+		if failed(message) or not session then
+			return
+		end
+		M.open(session.key)
+		require("kcrew.ui.input").open(session.key)
+	end)
+end
+
 function M.new()
 	sessions_api.agents(function(agents, err)
 		if failed(err and err.message) or not agents then

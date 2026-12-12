@@ -10,12 +10,103 @@ local M = {}
 ---@field history_key string
 ---@field title string
 
----@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession?, running: integer }
-local state = { list = {}, loaded_at = nil, closed = nil, running = 0 }
+---@class KcrewRunningSlot
+---@field title string
+---@field started integer? Epoch seconds
+---@field approval boolean
+---@field question boolean
+
+---@class KcrewStep What the frames of a slot say it does now
+---@field tool { id: string, title: string }?
+---@field status string?
+---@field writing boolean?
+
+---@class KcrewRunningItem
+---@field key string
+---@field title string Empty when unknown
+---@field step string? What it does now, when known
+---@field started integer? Epoch seconds the turn began
+
+---@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession?, running: integer, slots: table<string, KcrewRunningSlot>, steps: table<string, KcrewStep> }
+local state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {} }
 
 ---@return integer Conversations (not a bot's own chat) with a turn in progress
 function M.running_count()
 	return state.running
+end
+
+---@param key string
+---@return KcrewStep
+local function step_of(key)
+	local step = state.steps[key]
+	if not step then
+		step = {}
+		state.steps[key] = step
+	end
+	return step
+end
+
+---Remembers what a frame says a slot does. Frames of every slot arrive, the open chat or not.
+---@param key string
+---@param kind "status"|"tool"|"tool_done"|"writing"|"done"
+---@param value any status text, `{ id, title }` or the id of the finished tool call
+function M.note(key, kind, value)
+	if kind == "done" then
+		state.steps[key] = nil
+	elseif kind == "status" then
+		local step = step_of(key)
+		step.status, step.writing = value, nil
+	elseif kind == "tool" then
+		local step = step_of(key)
+		step.tool, step.writing = value, nil
+	elseif kind == "tool_done" then
+		local step = state.steps[key]
+		if step and step.tool and step.tool.id == value then
+			step.tool = nil
+		end
+	elseif kind == "writing" then
+		local step = step_of(key)
+		step.writing, step.tool = true, nil
+	end
+end
+
+---@param slot KcrewRunningSlot
+---@param step KcrewStep?
+---@return string?
+local function step_text(slot, step)
+	if slot.approval then
+		return "needs approval"
+	end
+	if slot.question then
+		return "needs your answer"
+	end
+	if not step then
+		return nil
+	end
+	if step.tool then
+		return step.tool.title
+	end
+	if step.writing then
+		return "writing"
+	end
+	local status = step.status and vim.trim((step.status:gsub("[%.…]+$", "")))
+	return status ~= "" and status or nil
+end
+
+---@return KcrewRunningItem[] Running conversations (not a bot's own chat), the oldest turn first
+function M.running_items()
+	local items = {}
+	for key, slot in pairs(state.slots) do
+		local title = slot.title ~= "" and slot.title or M.title(key) or ""
+		table.insert(items, { key = key, title = title, step = step_text(slot, state.steps[key]), started = slot.started })
+	end
+	table.sort(items, function(a, b)
+		if (a.started or math.huge) ~= (b.started or math.huge) then
+			return (a.started or math.huge) < (b.started or math.huge)
+		end
+		return a.key < b.key
+	end)
+	return items
 end
 
 ---@param count integer
@@ -100,10 +191,22 @@ end
 
 ---@param slots table<string, KcrewSlotState> Decoded `slots` frame
 function M.apply_slots(slots)
-	local running = 0
-	for _, slot in pairs(slots) do
+	local running, current = 0, {}
+	for key, slot in pairs(slots) do
 		if slot.running and not slot.dm then
 			running = running + 1
+			current[key] = {
+				title = slot.title or "",
+				started = slot.started,
+				approval = slot.pending_approval == true,
+				question = slot.needs_input == true,
+			}
+		end
+	end
+	state.slots = current
+	for key in pairs(state.steps) do
+		if not (slots[key] and slots[key].running) then
+			state.steps[key] = nil
 		end
 	end
 	set_running(running)
@@ -133,6 +236,7 @@ function M.sync_running(cb)
 		if slots then
 			M.apply_slots(slots)
 		else
+			state.slots, state.steps = {}, {}
 			set_running(0)
 		end
 		if cb then
@@ -265,7 +369,7 @@ function M.resume(cb)
 end
 
 function M.reset()
-	state = { list = {}, loaded_at = nil, closed = nil, running = 0 }
+	state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {} }
 end
 
 return M

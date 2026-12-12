@@ -24,6 +24,8 @@ M.LINKS = {
 	KcrewActivityAttention = "DiagnosticWarn",
 	KcrewRunning = "DiagnosticHint",
 	KcrewQuestion = "DiagnosticInfo",
+	KcrewOption = "Special",
+	KcrewOptionOld = "Comment",
 }
 
 ---@type table<KcrewBotState, string>

@@ -51,6 +51,7 @@ M.NERD = {
 	slug = nf(0xf0c5),
 	agent = nf(0xf013),
 	new = nf(0xf067),
+	newchat = nf(0xf27a),
 	cancel = nf(0xf00d),
 	keep = nf(0xf00c),
 	other = nf(0xf040),
@@ -60,6 +61,16 @@ M.NERD = {
 	question = nf(0xf059),
 	unread = nf(0xf111),
 	current = nf(0xf054),
+	artifacts = nf(0xf1b2),
+	dashboard = nf(0xf0e4),
+	pinned = nf(0xf08d),
+	goal = nf(0xf140),
+	work = nf(0xf0ae),
+	link = nf(0xf0c1),
+	timeline = nf(0xf1da),
+	done = nf(0xf00c),
+	failed = nf(0xf00d),
+	card = nf(0xf09d),
 }
 
 ---@type table<string, string> Names missing here show `-`
@@ -72,6 +83,7 @@ M.ASCII = {
 	close = "x",
 	cancel = "x",
 	new = "+",
+	newchat = "+",
 	write = ">",
 	idle = "o",
 	busy = "~",
@@ -79,6 +91,12 @@ M.ASCII = {
 	question = "?",
 	unread = "*",
 	current = ">",
+	artifacts = "#",
+	dashboard = "=",
+	pinned = "^",
+	goal = "*",
+	done = "+",
+	failed = "x",
 }
 
 ---@param name string One of the keys of `M.NERD`

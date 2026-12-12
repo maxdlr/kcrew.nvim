@@ -16,8 +16,11 @@ M.SUBCOMMANDS = {
 	"mute",
 	"menu",
 	"chats",
+	"new",
+	"newchat",
 	"resume",
 	"inspect",
+	"artifacts",
 	"usage",
 	"lessons",
 	"crons",
@@ -34,8 +37,11 @@ local NEEDS_GATEWAY = {
 	attention = true,
 	menu = true,
 	chats = true,
+	new = true,
+	newchat = true,
 	resume = true,
 	inspect = true,
+	artifacts = true,
 }
 
 ---Closes the WebSocket and stops the polling when Neovim exits. Safe to call again.
@@ -91,6 +97,23 @@ function M.chats()
 	require("kcrew.ui.chats").open()
 end
 
+---@param name string? Name to start the form with
+function M.new_bot(name)
+	require("kcrew.ui.newbot").open({ name = name })
+end
+
+M.new = M.new_bot
+
+---Starts a conversation of its own. Without options: on the default agent, no title, box focused.
+---@param opts { pick: boolean? }? `pick` asks for the agent and the title first
+function M.new_chat(opts)
+	local sessions = require("kcrew.ui.sessions")
+	if type(opts) == "table" and opts.pick then
+		return sessions.new()
+	end
+	sessions.quick()
+end
+
 function M.resume()
 	require("kcrew.ui.sessions").resume()
 end
@@ -118,11 +141,11 @@ function M.crons()
 	require("kcrew.ui.ops").open("crons")
 end
 
----@param args string? `<briefing|rules|goals|activity> [bot]`
+---@param args string? `<briefing|rules|goals|activity|dashboard> [bot]`
 function M.inspect(args)
 	local words = vim.split(vim.trim(args or ""), "%s+", { trimempty = true })
 	local inspect = require("kcrew.ui.inspect")
-	local kinds = require("kcrew.api.inspect").KINDS
+	local kinds = inspect.FACETS
 	local kind, slug = words[1], words[2]
 	if not kind or not vim.tbl_contains(kinds, kind) then
 		return notify("Inspect", "Usage: :Kcrew inspect <" .. table.concat(kinds, "|") .. "> [bot]", vim.log.levels.INFO)
@@ -132,6 +155,11 @@ function M.inspect(args)
 		return notify("Inspect", "No bot yet: open one with :Kcrew bots.", vim.log.levels.INFO)
 	end
 	inspect.open(slug, kind)
+end
+
+---@param slug string? Bot whose artifacts are listed; all of them by default
+function M.artifacts(slug)
+	require("kcrew.ui.artifacts").open_list(slug)
 end
 
 ---@param slug string? Bot to open; defaults to the last one used, then `default_bot`, then the picker
@@ -236,7 +264,7 @@ end
 ---@return string Text for lualine (empty when everything is calm)
 function M.statusline()
 	local text = require("kcrew.core.presence").statusline()
-	local running = require("kcrew.ui.activity").running_text()
+	local running = require("kcrew.ui.activity").running_short()
 	if running == "" then
 		return text
 	end
@@ -245,7 +273,7 @@ end
 
 ---@return string Name of the bot whose chat is the current buffer, then the running conversations, for a tab or window title
 function M.title()
-	local running = require("kcrew.ui.activity").running_text()
+	local running = require("kcrew.ui.activity").running_short()
 	local slug = require("kcrew.ui.chat").current_slug()
 	local name = ""
 	if slug then
@@ -282,7 +310,9 @@ function M.complete(arglead, cmdline)
 	elseif cmdline:match("^%s*%S+%s+inspect%s+%S+%s") then
 		candidates = slugs()
 	elseif cmdline:match("^%s*%S+%s+inspect%s") then
-		candidates = require("kcrew.api.inspect").KINDS
+		candidates = require("kcrew.ui.inspect").FACETS
+	elseif cmdline:match("^%s*%S+%s+artifacts%s") then
+		candidates = slugs()
 	elseif cmdline:match("^%s*%S+%s+send%s") then
 		candidates = vim.list_extend(vim.deepcopy(require("kcrew.ui.send").KINDS), slugs())
 	elseif
@@ -299,7 +329,8 @@ end
 
 ---@param args string?
 ---@param range { line1: integer, line2: integer }?
-function M.command(args, range)
+---@param bang boolean? `:Kcrew newchat!` asks for the agent and the title
+function M.command(args, range, bang)
 	local name, rest = vim.trim(args or ""):match("^(%S*)%s*(.*)$")
 	if name == "" then
 		name = "menu"
@@ -314,6 +345,9 @@ function M.command(args, range)
 	end
 	M.watch_exit()
 	local function run()
+		if name == "newchat" then
+			return M.new_chat({ pick = bang })
+		end
 		M[name](rest ~= "" and rest or nil, range)
 	end
 	if NEEDS_GATEWAY[name] then

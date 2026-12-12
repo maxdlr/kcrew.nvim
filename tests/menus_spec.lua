@@ -199,7 +199,7 @@ describe("kcrew.ui.menus", function()
 
 		it("starts with the chat of the last bot, then the picker", function()
 			local list = labels(menus.launcher_items(ctx()))
-			assert.are.same({ "Chat", "Bots", "Chats", "Write a message" }, vim.list_slice(list, 1, 4))
+			assert.are.same({ "Chat", "New bot", "New chat", "New chat...", "Bots", "Chats" }, vim.list_slice(list, 1, 6))
 		end)
 
 		it("offers to reopen the last closed chat only when there is one", function()
@@ -217,7 +217,8 @@ describe("kcrew.ui.menus", function()
 
 		it("leaves out the chat and the message box when no bot was used yet", function()
 			local list = labels(menus.launcher_items(ctx({ bot = false })))
-			assert.are.equal("Bots", list[1])
+			assert.are.equal("New bot", list[1])
+			assert.is_true(vim.tbl_contains(list, "Bots"))
 			assert.is_false(vim.tbl_contains(list, "Chat"))
 			assert.is_false(vim.tbl_contains(list, "Write a message"))
 		end)

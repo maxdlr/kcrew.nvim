@@ -7,6 +7,9 @@ local M = {}
 
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_inspect")
 
+---The facets the gateway reads one by one, then the dashboard, which is built from several reads.
+M.FACETS = vim.list_extend(vim.deepcopy(inspect_api.KINDS), { "dashboard" })
+
 ---@type table<KcrewInspectKind, string>
 local TITLES = { briefing = "Briefing", rules = "Rules", goals = "Goals", activity = "Activity" }
 
@@ -15,7 +18,7 @@ local TITLES = { briefing = "Briefing", rules = "Rules", goals = "Goals", activi
 ---@return KcrewInspectKind? kind
 function M.parse(name)
 	local slug, kind = name:match("^kcrew://bot/([^/]+)/(%a+)$")
-	if slug and vim.tbl_contains(inspect_api.KINDS, kind) then
+	if slug and vim.tbl_contains(M.FACETS, kind) then
 		return slug, kind
 	end
 	return nil, nil
@@ -231,8 +234,12 @@ end
 
 ---@param buf integer
 ---@param slug string
----@param kind KcrewInspectKind
+---@param kind KcrewInspectKind|"dashboard"
 function M.attach(buf, slug, kind)
+	if kind == "dashboard" then
+		return require("kcrew.ui.dashboard").attach(buf, slug)
+	end
+	---@cast kind KcrewInspectKind
 	vim.bo[buf].buftype = "nofile"
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
@@ -253,15 +260,19 @@ function M.attach(buf, slug, kind)
 end
 
 ---@param slug string
----@param kind KcrewInspectKind
+---@param kind KcrewInspectKind|"dashboard"
 function M.open(slug, kind)
-	if not vim.tbl_contains(inspect_api.KINDS, kind) then
+	if not vim.tbl_contains(M.FACETS, kind) then
 		return notify(
 			"Inspect",
-			"Unknown facet `" .. tostring(kind) .. "` (available: " .. table.concat(inspect_api.KINDS, ", ") .. ")",
+			"Unknown facet `" .. tostring(kind) .. "` (available: " .. table.concat(M.FACETS, ", ") .. ")",
 			vim.log.levels.ERROR
 		)
 	end
+	if kind == "dashboard" then
+		return require("kcrew.ui.dashboard").open(slug)
+	end
+	---@cast kind KcrewInspectKind
 	local name = M.uri(slug, kind)
 	local existing = vim.fn.bufnr(name)
 	if existing ~= -1 and vim.api.nvim_buf_is_valid(existing) then

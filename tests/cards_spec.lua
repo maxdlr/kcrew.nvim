@@ -124,7 +124,7 @@ describe("cards", function()
 			local out = table.concat(lines({ cards = pending() }), "\n")
 			assert.is_truthy(out:find("Why: Each one is a command", 1, true))
 			assert.is_truthy(out:find("+ Tests pass → 4 of 4", 1, true))
-			assert.is_truthy(out:find("go open in the app to apply", 1, true))
+			assert.is_truthy(out:find("go open in the app", 1, true))
 			assert.is_truthy(out:find("answer within", 1, true))
 		end)
 
@@ -149,7 +149,7 @@ describe("cards", function()
 	end)
 
 	describe("menu", function()
-		it("offers Decline the card first among the cursor actions, only when the card waits", function()
+		it("offers Apply, then Decline the card first among the cursor actions, only when the card waits", function()
 			local menus = require("kcrew.ui.menus")
 			local act = setmetatable({}, {
 				__index = function()
@@ -172,12 +172,14 @@ describe("cards", function()
 			local labels = vim.tbl_map(function(item)
 				return item.label
 			end, menus.chat_items(ctx, act))
-			assert.are.equal("Decline the card", labels[1])
+			assert.are.equal("Apply the card", labels[1])
+			assert.are.equal("Decline the card", labels[2])
 			ctx.card = false
 			labels = vim.tbl_map(function(item)
 				return item.label
 			end, menus.chat_items(ctx, act))
 			assert.is_false(vim.tbl_contains(labels, "Decline the card"))
+			assert.is_false(vim.tbl_contains(labels, "Apply the card"))
 		end)
 	end)
 end)
