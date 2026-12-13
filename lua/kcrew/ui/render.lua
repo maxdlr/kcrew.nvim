@@ -159,8 +159,9 @@ local function mark_mentions(builder, lnum)
 	end
 end
 
----Over the treesitter highlights (100), under the file references.
-local CODE_BLOCK_PRIORITY = 110
+---A block sits under the treesitter highlights (100): a language that paints backgrounds (diff: `DiffAdd`,
+---`DiffDelete`) keeps them. Inline code sits over them, under the file references.
+local CODE_BLOCK_PRIORITY = 90
 local CODE_INLINE_PRIORITY = 120
 
 ---Paints the inline code of a line, backticks included: a run of n backticks closes with the next run of n.
@@ -216,7 +217,7 @@ local function mark_code_block(builder, first, last)
 end
 
 ---Under the code blocks, so a block in your message keeps its own background.
-local USER_MESSAGE_PRIORITY = 100
+local USER_MESSAGE_PRIORITY = 80
 
 ---Gives your message its background, to the right edge, and a rule above and below it.
 ---@param builder KcrewBuilder

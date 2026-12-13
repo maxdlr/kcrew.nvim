@@ -223,7 +223,8 @@ describe("kcrew.ui.render", function()
 				{ 3, 0, 7, 0, true },
 				{ block[1].lnum, block[1].col, block[1].end_lnum, block[1].end_col, block[1].hl_eol }
 			)
-			assert.is_true(block[1].priority > 100 and block[1].priority < 200)
+			assert.is_true(block[1].priority < 100, "under treesitter, so a diff keeps DiffAdd / DiffDelete")
+			assert.is_true(inline[1].priority > 100 and inline[1].priority < 200)
 			assert.are.same({ 2, 4, 2, 13 }, { inline[1].lnum, inline[1].col, inline[2].lnum, inline[2].col })
 			assert.are.same({ 8, 7 }, { inline[1].end_col, inline[2].end_col - inline[2].col })
 			assert.are.equal(3, #inline)

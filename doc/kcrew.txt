@@ -671,7 +671,10 @@ background comes from `ColorColumn`, else `CursorLine`, else `NormalFloat`,
 and the language colors stay. `KcrewCodeInline` paints `inline code` with the
 color of `String` on a faint `Visual` background. Both are computed when the
 colorscheme loads, so they differ in most colorschemes; set them yourself to
-change that. They win over the treesitter groups in the chat buffer only.
+change that. `KcrewCodeInline` wins over the treesitter groups;
+`KcrewCodeBlock` sits under them, so a language that colors backgrounds keeps
+them (a ```diff block keeps the `DiffAdd` and `DiffDelete` of your
+colorscheme). Both apply to the chat buffer only.
 
 The bots and chats pickers show a preview of the item under the cursor: its
 state and the last messages of the chat when it was already read in this
