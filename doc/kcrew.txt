@@ -104,7 +104,12 @@ raises.
                              `true`): the tables are aligned and the code
                              blocks highlighted in their language (treesitter
                              `markdown`, `markdown_inline` and the language
-                             of the block). Tool calls, your messages,
+                             of the block). A table wider than the window
+                             has the text of its widest cells wrapped onto
+                             more rows, down to 6 columns per cell (a header
+                             keeps its width), and is drawn again when the
+                             window is resized; past that, 'wrap' cuts its
+                             lines. Tool calls, your messages,
                              approvals and questions stay plain text.
                              `false` keeps the text as the bot wrote it.
 `chat.poll_ms`               Read cadence while a turn runs and the live

@@ -174,11 +174,12 @@ local function restore(win, view, anchor)
 end
 
 ---@param buf integer
----@return integer? Columns of the widest window that shows the chat
+---@return integer? Columns of text of the widest window that shows the chat (gutter excluded)
 local function chat_width(buf)
 	local width
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-		width = math.max(width or 0, vim.api.nvim_win_get_width(win) - 6)
+		local info = vim.fn.getwininfo(win)[1]
+		width = math.max(width or 0, vim.api.nvim_win_get_width(win) - (info and info.textoff or 6))
 	end
 	return width and math.max(width, 20) or nil
 end

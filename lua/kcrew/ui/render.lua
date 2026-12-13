@@ -333,7 +333,7 @@ local function push_message(message, opts, now, builder)
 		local body = split(marker and marker.body or message.text)
 		local markdown_body = role == "assistant" and opts.markdown
 		if markdown_body then
-			body = markdown.align_tables(body)
+			body = markdown.align_tables(body, opts.width)
 		end
 		local first = #builder.lines + 1
 		local block_first

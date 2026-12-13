@@ -68,9 +68,106 @@ local function pad(text, width, side)
 	return text .. string.rep(" ", gap)
 end
 
+---A column is never narrowed below this many display columns: past that, the window's 'wrap' takes over.
+local MIN_COLUMN = 6
+
+---@param text string
+---@return string[] words With each `inline code` span kept whole
+local function words_of(text)
+	local words, position = {}, 1
+	while position <= #text do
+		local first = text:find("%S", position)
+		if not first then
+			break
+		end
+		local last = first
+		while last <= #text and not text:sub(last, last):match("%s") do
+			if text:sub(last, last) == "`" then
+				local closing = text:find("`", last + 1, true)
+				last = closing or last
+			end
+			last = last + 1
+		end
+		table.insert(words, text:sub(first, last - 1))
+		position = last
+	end
+	return words
+end
+
+---@param word string
+---@param width integer
+---@return string[] Pieces of `word` no wider than `width`
+local function cut(word, width)
+	local pieces, current, used = {}, {}, 0
+	for _, char in ipairs(vim.fn.split(word, "\\zs")) do
+		local size = vim.fn.strdisplaywidth(char)
+		if used + size > width and used > 0 then
+			table.insert(pieces, table.concat(current))
+			current, used = {}, 0
+		end
+		table.insert(current, char)
+		used = used + size
+	end
+	table.insert(pieces, table.concat(current))
+	return pieces
+end
+
+---@param text string
+---@param width integer
+---@return string[] Lines no wider than `width`, cut at spaces when a word fits
+local function wrap(text, width)
+	if vim.fn.strdisplaywidth(text) <= width then
+		return { text }
+	end
+	local lines, line = {}, ""
+	for _, word in ipairs(words_of(text)) do
+		local pieces = vim.fn.strdisplaywidth(word) > width and cut(word, width) or { word }
+		for _, piece in ipairs(pieces) do
+			local joined = line == "" and piece or (line .. " " .. piece)
+			if vim.fn.strdisplaywidth(joined) <= width then
+				line = joined
+			else
+				table.insert(lines, line)
+				line = piece
+			end
+		end
+	end
+	table.insert(lines, line)
+	return lines
+end
+
+---Narrows the widest columns, one column of text at a time, until the table fits in `room`. A column keeps the
+---width of its header: a header on two lines would no longer be followed by the delimiter row.
+---@param widths integer[] Natural width of each column, narrowed in place
+---@param header string[]
+---@param room integer Columns of text left for the cells
+---@return boolean fits False when even the narrowest columns are too wide
+local function narrow(widths, header, room)
+	local floor, total = {}, 0
+	for column, width in ipairs(widths) do
+		floor[column] = math.max(math.min(width, MIN_COLUMN), vim.fn.strdisplaywidth(header[column] or ""))
+		total = total + width
+	end
+	while total > room do
+		local widest
+		for column, width in ipairs(widths) do
+			if width > floor[column] and (not widest or width > widths[widest]) then
+				widest = column
+			end
+		end
+		if not widest then
+			return false
+		end
+		widths[widest] = widths[widest] - 1
+		total = total - 1
+	end
+	return true
+end
+
 ---@param block string[] Consecutive table lines
+---@param max_width integer? Columns of text of the window: a wider table gets its cells wrapped to fit
 ---@return string[]
-local function format_table(block)
+local function format_table(block, max_width)
 	local header, delimiter = cells_of(block[1]), block[2] and cells_of(block[2])
 	if not header or not delimiter or not is_delimiter(delimiter) then
 		return block
@@ -91,6 +188,21 @@ local function format_table(block)
 		end
 	end
 	local indent = block[1]:match("^%s*")
+	local natural = vim.deepcopy(widths)
+	local wrapped = false
+	if max_width then
+		local frame = vim.fn.strdisplaywidth(indent) + 3 * columns + 1
+		local total = frame
+		for _, width in ipairs(widths) do
+			total = total + width
+		end
+		if total > max_width then
+			wrapped = narrow(widths, header, max_width - frame)
+			if not wrapped then
+				widths = natural
+			end
+		end
+	end
 	local function line_of(row)
 		local parts = {}
 		for column = 1, columns do
@@ -98,7 +210,28 @@ local function format_table(block)
 		end
 		return indent .. "| " .. table.concat(parts, " | ") .. " |"
 	end
-	local out = { line_of(header) }
+	---@param row string[]
+	---@return string[] Lines of the row, more than one when a cell is wrapped
+	local function lines_of(row)
+		if not wrapped then
+			return { line_of(row) }
+		end
+		local pieces, height = {}, 1
+		for column = 1, columns do
+			pieces[column] = wrap(row[column] or "", widths[column])
+			height = math.max(height, #pieces[column])
+		end
+		local lines = {}
+		for line = 1, height do
+			local cells = {}
+			for column = 1, columns do
+				cells[column] = pieces[column][line] or ""
+			end
+			table.insert(lines, line_of(cells))
+		end
+		return lines
+	end
+	local out = lines_of(header)
 	local rule = {}
 	for column = 1, columns do
 		local width, side = widths[column], sides[column]
@@ -107,7 +240,7 @@ local function format_table(block)
 	end
 	table.insert(out, indent .. "| " .. table.concat(rule, " | ") .. " |")
 	for position = 2, #rows do
-		table.insert(out, line_of(rows[position]))
+		vim.list_extend(out, lines_of(rows[position]))
 	end
 	return out
 end
@@ -115,8 +248,9 @@ end
 ---Pads the cells of every markdown table so the columns line up, in the text and in ```md fences. A table whose
 ---delimiter row has not arrived yet (a streaming answer) and the content of the other fences are left as they are.
 ---@param lines string[]
----@return string[] Same number of lines, in the same order
-function M.align_tables(lines)
+---@param width integer? Columns of text of the window: a wider table has its cells wrapped, adding rows
+---@return string[] The same lines in the same order; more of them when a table was wrapped
+function M.align_tables(lines, width)
 	local out, fence, position = {}, nil, 1
 	while position <= #lines do
 		local line = lines[position]
@@ -134,7 +268,7 @@ function M.align_tables(lines)
 			while lines[last + 1] and cells_of(lines[last + 1]) do
 				last = last + 1
 			end
-			vim.list_extend(out, format_table(vim.list_slice(lines, position, last)))
+			vim.list_extend(out, format_table(vim.list_slice(lines, position, last), width))
 			position = last + 1
 		else
 			table.insert(out, line)

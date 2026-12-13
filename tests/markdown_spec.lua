@@ -46,6 +46,58 @@ describe("kcrew.ui.markdown", function()
 		end)
 	end)
 
+	describe("align_tables with the width of the window", function()
+		local wide = { "| # | Point | Detail |", "|---|---|---|", "| 1 | short | aaaa bbbb cccc dddd eeee ffff |" }
+
+		it("leaves a table that fits as without a width", function()
+			assert.are.same(markdown.align_tables(wide), markdown.align_tables(wide, 80))
+		end)
+
+		it("wraps the widest cells so no line is wider than the window", function()
+			assert.are.same({
+				"| #   | Point | Detail       |",
+				"| --- | ----- | ------------ |",
+				"| 1   | short | aaaa bbbb    |",
+				"|     |       | cccc dddd    |",
+				"|     |       | eeee ffff    |",
+			}, markdown.align_tables(wide, 30))
+		end)
+
+		it("keeps the header on one line and an inline code span whole", function()
+			local out = markdown.align_tables({
+				"| Name of the column | x |",
+				"|---|---|",
+				"| a | see `vim.api.nvim_buf_set_lines` then go on with more words |",
+			}, 60)
+			assert.is_truthy(out[1]:match("^| Name of the column | x +|$"))
+			assert.is_truthy(out[2]:match("^| %-+ | %-+ |$"))
+			local joined = {}
+			for position = 3, #out do
+				assert.is_true(vim.fn.strdisplaywidth(out[position]) <= 60, out[position])
+				table.insert(joined, out[position])
+			end
+			assert.is_truthy(table.concat(joined, "\n"):find("`vim.api.nvim_buf_set_lines`", 1, true))
+		end)
+
+		it("cuts a word longer than its column", function()
+			local out = markdown.align_tables({ "| a | b |", "|---|---|", "| 1 | " .. string.rep("x", 30) .. " |" }, 20)
+			for _, line in ipairs(out) do
+				assert.is_true(vim.fn.strdisplaywidth(line) <= 20, line)
+			end
+			assert.are.equal(
+				string.rep("x", 30),
+				table.concat(vim.tbl_map(function(line)
+					return vim.trim(line:match("^|[^|]*|(.*)|$"))
+				end, vim.list_slice(out, 3)))
+			)
+		end)
+
+		it("gives up and keeps the natural widths when the columns cannot shrink enough", function()
+			local headers = { "| alpha | bravo | charlie | delta |", "|---|---|---|---|", "| 1 | 2 | 3 | 4 |" }
+			assert.are.same(markdown.align_tables(headers), markdown.align_tables(headers, 20))
+		end)
+	end)
+
 	describe("render.build", function()
 		local text = "intro\n\n| a | b |\n|---|---|\n| 1 | 22222 |\n\n```lua\nlocal x = 1\n```"
 
