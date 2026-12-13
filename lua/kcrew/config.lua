@@ -8,10 +8,13 @@ local notify = require("kcrew.notify").notify
 
 ---@class KcrewChatConfig
 ---@field markdown boolean Read the answers of the bots as markdown: aligned tables, highlighted code blocks
+---@field layout "bubbles"|"flat" `bubbles`: your messages sit on the right, the bots' on the left; `flat`: everything on the left
+---@field bubble_margin number Empty part, as a fraction of the window width, left of your messages in `bubbles` (0.1 to 0.6)
 ---@field poll_ms integer
 ---@field number boolean Line numbers in the left gutter of a conversation
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
 ---@field signs boolean A colored mark in the gutter at the start of each message
+---@field keys table<string, string> Chat buffer keys for actions by name (see `kcrew.actions`), e.g. `{ approve = "ga" }`
 
 ---@class KcrewInputConfig
 ---@field window_keys boolean Ctrl-h/j/k/l move between windows in the message box (Ctrl-j then no longer makes a new line)
@@ -69,10 +72,13 @@ local defaults = {
 	history = { page = 100 },
 	chat = {
 		markdown = true,
+		layout = "bubbles",
+		bubble_margin = 0.35,
 		poll_ms = 1000,
 		number = true,
 		relativenumber = true,
 		signs = true,
+		keys = {},
 	},
 	input = { window_keys = true, image_dir = nil, image_max_age_hours = 24, max_height = 15 },
 	app = { autostart = true, start_timeout_ms = 30000 },
@@ -149,6 +155,18 @@ local function integer(min, max)
 	}
 end
 
+---@param min number
+---@param max number
+---@return KcrewRule
+local function fraction(min, max)
+	return {
+		check = function(value)
+			return type(value) == "number" and value >= min and value <= max
+		end,
+		expected = string.format("number between %s and %s", min, max),
+	}
+end
+
 ---@param allowed string[]
 ---@return KcrewRule
 local function one_of(allowed)
@@ -196,6 +214,24 @@ local function text_map()
 	}
 end
 
+---@return KcrewRule
+local function key_map()
+	return {
+		check = function(value)
+			if type(value) ~= "table" then
+				return false
+			end
+			for name, lhs in pairs(value) do
+				if type(name) ~= "string" or type(lhs) ~= "string" or lhs == "" then
+					return false
+				end
+			end
+			return true
+		end,
+		expected = "table of keys by action name",
+	}
+end
+
 ---@type table<string, KcrewRule>
 local SCHEMA = {
 	["app.autostart"] = kind("boolean"),
@@ -210,10 +246,13 @@ local SCHEMA = {
 	default_bot = text(),
 	["history.page"] = integer(1, 500),
 	["chat.markdown"] = kind("boolean"),
+	["chat.layout"] = one_of({ "bubbles", "flat" }),
+	["chat.bubble_margin"] = fraction(0.1, 0.6),
 	["chat.poll_ms"] = integer(250, 60000),
 	["chat.number"] = kind("boolean"),
 	["chat.relativenumber"] = kind("boolean"),
 	["chat.signs"] = kind("boolean"),
+	["chat.keys"] = key_map(),
 	["input.window_keys"] = kind("boolean"),
 	["input.image_dir"] = text(),
 	["input.image_max_age_hours"] = integer(1, 720),

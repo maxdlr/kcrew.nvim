@@ -57,10 +57,13 @@ configures any other AI tool.
       history = { page = 100 },
       chat = {
         markdown = true,
+        layout = "bubbles",
+        bubble_margin = 0.35,
         poll_ms = 1000,
         number = true,
         relativenumber = true,
         signs = true,
+        keys = {},
       },
       input = {
         window_keys = true,
@@ -104,10 +107,25 @@ raises.
                              of the block). Tool calls, your messages,
                              approvals and questions stay plain text.
                              `false` keeps the text as the bot wrote it.
+`chat.layout`                `"bubbles"` (default): your messages sit on the
+                             right of the chat, the bots' on the left. The
+                             margin left of your messages is virtual (a yank
+                             does not copy it), but your lines are wrapped
+                             to the narrower column when the chat is drawn,
+                             so a long message of yours is yanked in several
+                             lines. It follows the window width (the widest
+                             window when the chat is shown twice). `"flat"`:
+                             everything on the left.
+`chat.bubble_margin`         Empty part left of your messages in `bubbles`, as
+                             a fraction of the window width (default `0.35`,
+                             0.1 to 0.6).
 `chat.poll_ms`               Read cadence while a turn runs and the live
                              connection is down.
 `chat.number`, `chat.relativenumber`, `chat.signs`
                              Gutter of a chat.
+`chat.keys`                  Keys for chat actions, by name, mapped in the chat
+                             buffers (default `{}`: none). See
+                             |kcrew-action-keys|.
 `input.window_keys`          <C-h> <C-j> <C-k> <C-l> move between windows in the
                              message box, in Insert and Normal mode (default
                              `true`). `false` gives <C-j> back its new line.
@@ -129,7 +147,8 @@ raises.
                              Placeholders: `{file}`, `{lines}`, `{filetype}`,
                              `{selection}`, `{diagnostics}`, `{branch}`.
 `notify.*`                   Which events show a notification, and `mute`.
-`menu.border_color`          Border of the menus.
+`menu.border_color`          Border of the menus, the dialogs and the tool-call
+                             window.
 `style.icons`                `nerd` or `ascii`: glyphs of the menus, the
                              pickers and the spinner.
 `style.glyphs`               Table that replaces single glyphs by name, for
@@ -144,6 +163,7 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
 
 :Kcrew                    Open the general menu (|kcrew-menus|). Starts the app
                           first when it is not running.
+:Kcrew menu               Same as `:Kcrew` alone.
 :Kcrew status             Connect and show the state, the gateway version and
                           the live connection.
 :Kcrew bots               Picker of the bots, those that wait for you first:
@@ -194,7 +214,8 @@ All commands are subcommands of `:Kcrew` and complete with <Tab>.
 :Kcrew log                Open the log file.
 :checkhealth kcrew        Diagnostics (|kcrew-health|).
 
-No global mapping is defined. Example:
+No global mapping is defined. When which-key is loaded, `setup()` only names
+the `<leader>k` prefix "Kcrew". Example:
 >lua
     vim.keymap.set("n", "<leader>kk", "<cmd>Kcrew<cr>")
     vim.keymap.set("x", "<leader>km", ":Kcrew send selection<cr>")
@@ -216,7 +237,7 @@ shown (nothing is grayed out), and the first items are the ones the current
 context calls for.
 
 General menu (`:Kcrew`), in this order: the next bot that waits for you, Chat
-(the last chat), New bot, New chat (default agent, no title), New chat...
+(the last chat), New bot, New chat (default agent, no title), New chat…
 (choose the agent and a title), Bots, Chats, Reopen the last closed chat (when
 there is one), Write a message, Send this file path / Send the diagnostics
 (when the buffer has a file / diagnostics), Mute / Unmute, Dashboard (of the
@@ -226,7 +247,7 @@ Every item has an icon (|kcrew-highlights| for colors: destructive items are
 red, the others follow the palette of honcho.nvim) and the groups are
 separated by a line. In the general menu the groups are: attention, chat, bots
 and chats | write and send | usage, lessons, jobs | navigation, mute, status,
-log, health. A description may give the key of the action, such as `ga`.
+log, health. A description may give the key of the action, such as `go`.
 
 Chat menu (<CR> in a chat), in this order:
 
@@ -240,6 +261,25 @@ Chat menu (<CR> in a chat), in this order:
   6. Next bot waiting for me, Next / Previous bot, Mute / Unmute
   7. a bot's chat: Dashboard, Inspect this bot, Open in the app, Start from
      a clean context; a conversation: Rename, Change the model, Close it
+
+Every item has a key: press it in the menu to run the item (the list opens
+focused; `i` or `/` filters). The same letter means the same thing in every
+menu. Inspect opens a submenu (<BS> or `h` goes back); the questions that
+cannot be undone (stop a turn, clear the context, decline a card, always
+allow, close a conversation) ask first, with the cursor on Cancel.
+
+  General menu  n next waiting, c Chat, N New bot, t New chat, T New chat…,
+                b Bots, C Chats, r Reopen, w Write, f Send file, x Send
+                diagnostics, d Dashboard, A Artifacts, u Usage, l Lessons,
+                J Jobs, s Status, L Log, H Health, ] [ bots, m Mute
+  Chat menu     a Approve, r Refuse, A Always allow, e Answer, x Dismiss,
+                p Apply card, D Decline card, s Stop, o Options, v Details,
+                O Open in the app, f File reference, y Copy block, Y
+                Scratch, c Copy message, Q References, w Write, F Fork,
+                S Search, R Rename, M Model, C Close, d Dashboard, I Inspect,
+                Z Clean context, n ] [ m as above
+  Bot menu      O app, d Dashboard, A Artifacts, I Inspect, y Copy the slug
+  Inspect       b briefing, r rules, o goals, a activity
 
 ================================================================================
 6. THE CHAT BUFFER                                                *kcrew-chat*
@@ -271,12 +311,30 @@ Keys in the chat (buffer-local):
   i a    write a message
   <C-c>  stop the turn           R       read again
   ]m [m  next / previous message ]b [b   next / previous bot
-  gf     open file:line          gQ      file references to quickfix
-  go     open in the app         q       close
-  ga gd gA   approve / refuse / always allow the tool call
-  gq gx      answer / dismiss the question
-  gc         decline the card under the cursor
+  gf     open file:line (native gf when no reference is under the cursor)
+  go     open the URL under the cursor, else the chat in the app
+  q      close                   gx      native: opens the URL (not mapped)
   <CR> on a card: Apply (it shows the card, the app applies it) or Decline
+
+Approve, refuse, always allow, answer, dismiss, decline a card and the list
+of file references have no default key: they are in the <CR> menu. The g-keys
+`ga gd gA gq gx gc gQ` were removed: use the <CR> menu or `chat.keys`.
+
+                                                            *kcrew-action-keys*
+Actions by name, for the menu-averse. Each one is `require("kcrew").actions`
+.NAME(), a Normal-mode mapping `<Plug>(kcrew-NAME)` (underscores become
+hyphens) and a key of `chat.keys`. They act on the chat of the current buffer.
+
+  approve  always_allow  refuse  answer  dismiss  decline_card  refs_quickfix
+
+>lua
+  require("kcrew").setup({
+    chat = { keys = { approve = "ga", refuse = "gd" } },
+  })
+  vim.keymap.set("n", "<leader>ka", "<Plug>(kcrew-approve)")
+<
+
+`chat.keys` maps buffer-locally in the chats only. An unknown name warns once.
 
 In the message box: <CR> sends in Insert mode and, in Normal mode, opens the
 menu of the chat beside it. <S-CR> or <M-CR>
@@ -327,24 +385,26 @@ and the time elapsed. A message queued behind a running turn says `queued`.
 ================================================================================
 7. APPROVALS, QUESTIONS AND CARDS                              *kcrew-actions*
 
-A tool call that waits for you appears as a block in the chat. `ga` approves
-it, `gd` refuses it. A command that matches `approval.confirm`, or a write
-outside the project, asks a second time with Refuse first. `gA` allows this
-command for good (`trust_command`) after a separate confirmation, and is
-refused for a destructive command. Nothing is ever approved automatically.
+A tool call that waits for you appears as a block in the chat. The <CR> menu
+approves or refuses it (`approve`, `refuse`, |kcrew-action-keys|). A command
+that matches `approval.confirm`, or a write outside the project, asks a second
+time with Refuse first. "Always allow" allows this command
+for good (`trust_command`) after a separate confirmation, and is refused for a
+destructive command. Nothing is ever approved automatically.
 
-A question from the bot is answered with `gq` (one menu per question, `Other…`
-for free text) or dismissed with `gx`. A question with several choices is
+A question from the bot is answered from the <CR> menu (one menu per question,
+`Other…` for free text) or dismissed there. A question with several choices is
 answered in the app.
 
 A card (a change the bot proposes, such as a goal) is shown in full: title,
-status, risk, reason and what changes. `gc` declines it (the bot is told,
-nothing is applied). Applying a card is done in the app (`go`): the gateway has
-no route to apply it, and the plugin does not imitate the browser. "Apply the
+status, risk, reason and what changes. "Decline" in the menu
+declines it (the bot is told, nothing is applied). Applying a card is done in
+the app (`go`): the gateway has no route to apply it, and the plugin does not
+imitate the browser. "Apply the
 card" in the menu (<CR> on the card) shows the title, the risk and each change
-(`before -> after`), then offers "Open in the app to apply" and Decline; "Apply
-here" is shown grayed out for that reason. The status of a card (applied,
-failed, partial...) stays in its header in the chat.
+(`before -> after`), then offers "Open in the app to apply" and Decline.
+The status of a card (applied, failed, partial...) stays in its header in the
+chat.
 
                                                               *kcrew-options*
 An answer may end with a line `[OPTIONS: choice A | choice B]`. The line is
@@ -416,12 +476,14 @@ timeline and the links (pull requests, artifacts, files, reports). The ledger
 is read as the Crew page does, for the chat of the bot: a bot that does not
 conduct work from its own chat has none, and the page says so.
 
-`R` reads again, `q` closes, <CR> opens the line: a tool call, question,
-card or work item that waits for you opens the chat of the bot (`ga`, `gq`, <CR>
-there); a URL opens in the browser; an artifact opens |kcrew-artifacts|; a file
-opens in the window, unless it matches `send.deny`. The part that waits for you
-is redrawn when the chat or the cards change, and the page is read again when a
-turn of the bot ends: nothing polls.
+`R` reads again, `go` opens the URL under the cursor, else the bot in the
+app, `q` closes, <CR> opens the
+line: a tool call, question, card or work item that waits for you opens the
+chat of the bot (<CR> there); a URL opens in the browser; an
+artifact opens |kcrew-artifacts|; a file opens in the window, unless it
+matches `send.deny`. The part that waits for you is redrawn when the chat or
+the cards change, and the page is read again when a turn of the bot ends:
+nothing polls.
 
                                                              *kcrew-artifacts*
 `:Kcrew artifacts [bot]` lists the library of the gateway, newest first as it
@@ -487,7 +549,9 @@ silences them, not the statusline.
 All groups are linked to groups of your colorscheme by default and can be
 overridden: `KcrewUser`, `KcrewBot`, `KcrewHeader`, `KcrewTool`,
 `KcrewToolDetail`, `KcrewNotice`, `KcrewError`, `KcrewCard`, `KcrewApproval`,
-`KcrewQuestion`, `KcrewActivity`, `KcrewRunning` (spinner and count of the
+`KcrewQuestion`, `KcrewActivity` (the activity line), `KcrewActivityWriting`
+(the bot writes), `KcrewActivityTool` (a tool runs), `KcrewActivityAttention`
+(the bot waits for you), `KcrewRunning` (spinner and count of the
 running work; the progress bars of the dashboard), `KcrewOption` (the pills of
 the options of the last answer, link to `Special`), `KcrewOptionOld` (those of
 older answers, link to `Comment`), `KcrewBotIdle`, `KcrewBotBusy`,

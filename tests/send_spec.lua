@@ -184,12 +184,16 @@ describe("kcrew.ui.send", function()
 			return { { slug = "a", display = "A" } }
 		end
 		local prompt
-		vim.ui.select = function(list, opts)
-			prompt = opts.prompt
-			assert.are.equal(1, #list)
-		end
+		package.loaded["honcho"] = {
+			choose = function(title, choices)
+				prompt = title
+				assert.are.equal(1, #choices)
+				assert.are.equal("a", choices[1].value)
+			end,
+		}
 		edit("mod.lua")
 		send.run("file")
+		package.loaded["honcho"] = nil
 		assert.are.equal("Send to which bot?", prompt)
 	end)
 

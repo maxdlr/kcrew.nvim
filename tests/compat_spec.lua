@@ -47,4 +47,13 @@ describe("kcrew.compat", function()
 		assert.are.equal("unknown", compat.classify("???"))
 		assert.are.equal("unknown", compat.classify(nil))
 	end)
+
+	it("accepts the honcho API it needs and warns on an older one", function()
+		local honcho = require("honcho")
+		local saved = honcho.api_version
+		assert.is_nil(compat.honcho_problem())
+		honcho.api_version = compat.HONCHO_API - 1
+		assert.is_truthy(compat.honcho_problem():find("older", 1, true))
+		honcho.api_version = saved
+	end)
 end)

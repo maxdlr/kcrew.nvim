@@ -30,6 +30,15 @@ local UNKNOWN_WIDTH = 80
 ---@field unknown integer Messages with a role this plugin does not know
 ---@field markdown { first: integer, last: integer }[] Body lines of the assistant messages, when they are rendered as markdown
 ---@field options KcrewOptionLine[] The `[OPTIONS: ...]` markers of the answers, drawn as pills
+---@field pads KcrewPad[] Virtual left margins of the lines of your messages (bubbles layout)
+
+---@class KcrewPad
+---@field lnum integer 1-based
+---@field cols integer Display columns of virtual space before the line
+
+---@class KcrewBubble
+---@field width integer Columns of text of the window
+---@field margin integer Columns left empty before your messages
 
 ---@class KcrewOptionLine
 ---@field id string Message that carries the marker
@@ -47,6 +56,7 @@ local UNKNOWN_WIDTH = 80
 ---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
 ---@field now integer? Epoch seconds
 ---@field width integer? Columns the pills of the options wrap to (80 by default)
+---@field bubble KcrewBubble? Your messages are wrapped to the right part of the window and get a virtual margin
 
 ---@param ts integer?
 ---@param now integer
@@ -115,6 +125,8 @@ end
 ---@field markdown { first: integer, last: integer }[]
 ---@field options KcrewOptionLine[]
 ---@field width integer
+---@field bubble KcrewBubble?
+---@field pads KcrewPad[]
 ---@field active_id string? The answer whose options can be picked
 
 ---@param builder KcrewBuilder
@@ -128,6 +140,35 @@ local function push(builder, line, group)
 		table.insert(builder.marks, { lnum = lnum, col = 0, end_col = #line, group = group })
 	end
 	return lnum
+end
+
+---@param value string
+---@param width integer
+---@return string[] Pieces no wider than `width` columns, cut at a space when there is one
+local function wrap(value, width)
+	local pieces = {}
+	while vim.fn.strdisplaywidth(value) > width do
+		local used, cut, space = 0, 0, nil
+		local count = vim.fn.strchars(value)
+		while cut < count do
+			local char = vim.fn.strcharpart(value, cut, 1)
+			local size = vim.fn.strdisplaywidth(char)
+			if used + size > width then
+				break
+			end
+			used = used + size
+			cut = cut + 1
+			if char == " " then
+				space = cut
+			end
+		end
+		cut = math.max(cut, 1)
+		local at = (space and space > 1 and cut < count) and space or cut
+		table.insert(pieces, (vim.fn.strcharpart(value, 0, at):gsub("%s+$", "")))
+		value = vim.fn.strcharpart(value, at):gsub("^ +", "")
+	end
+	table.insert(pieces, value)
+	return pieces
 end
 
 ---Above the treesitter highlights of the markdown answers.
@@ -217,7 +258,7 @@ local function push_card(message, detail, now, builder)
 		local left = detail and detail.expires_at and (detail.expires_at - now) or nil
 		local expiry = left and left > 0 and string.format(" · answer within %s", (format.ago(left, 0):gsub(" ", "")))
 			or ""
-		push(builder, "  <CR> apply or decline · gc decline · go open in the app" .. expiry, "KcrewNotice")
+		push(builder, "  <CR> apply or decline · go open in the app" .. expiry, "KcrewNotice")
 	end
 end
 
@@ -236,7 +277,13 @@ local function push_message(message, opts, now, builder)
 		elseif message.via then
 			head = head .. " · " .. message.via
 		end
-		push(builder, vim.trim(head), role == "user" and "KcrewUser" or "KcrewBot")
+		head = vim.trim(head)
+		local lnum = push(builder, head, role == "user" and "KcrewUser" or "KcrewBot")
+		local bubble = role == "user" and builder.bubble or nil
+		if bubble then
+			local cols = math.max(bubble.margin, bubble.width - vim.fn.strdisplaywidth(head))
+			table.insert(builder.pads, { lnum = lnum, cols = cols })
+		end
 		local marker = role == "assistant" and not message.streaming and options.parse(message.text) or nil
 		local body = split(marker and marker.body or message.text)
 		local markdown_body = role == "assistant" and opts.markdown
@@ -245,8 +292,18 @@ local function push_message(message, opts, now, builder)
 		end
 		local first = #builder.lines + 1
 		for _, line in ipairs(body) do
-			local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
-			mark_mentions(builder, lnum)
+			if bubble then
+				for _, piece in ipairs(wrap(line, bubble.width - bubble.margin)) do
+					local lnum = push(builder, piece)
+					if piece ~= "" then
+						table.insert(builder.pads, { lnum = lnum, cols = bubble.margin })
+					end
+					mark_mentions(builder, lnum)
+				end
+			else
+				local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+				mark_mentions(builder, lnum)
+			end
 		end
 		if markdown_body then
 			table.insert(builder.markdown, { first = first, last = #builder.lines })
@@ -294,7 +351,7 @@ local function push_approval(builder, approval)
 	if input ~= "" then
 		push(builder, "    " .. format.truncate(input, INPUT_WIDTH), "KcrewToolDetail")
 	end
-	push(builder, "  ga approve · gd refuse · gA always allow · go open in the app", "KcrewNotice")
+	push(builder, "  <CR> approve, refuse or always allow · go open in the app", "KcrewNotice")
 end
 
 ---@param builder KcrewBuilder
@@ -315,7 +372,7 @@ local function push_question(builder, card)
 			push(builder, "")
 		end
 	end
-	push(builder, "  gq answer · gx dismiss · go open in the app", "KcrewNotice")
+	push(builder, "  <CR> answer or dismiss · go open in the app", "KcrewNotice")
 end
 
 ---@param messages KcrewMessage[]
@@ -323,7 +380,15 @@ end
 ---@return KcrewRendered
 function M.build(messages, opts)
 	local now = opts.now or os.time()
-	local builder = { lines = {}, marks = {}, markdown = {}, options = {}, width = opts.width or UNKNOWN_WIDTH }
+	local builder = {
+		lines = {},
+		marks = {},
+		markdown = {},
+		options = {},
+		pads = {},
+		bubble = opts.bubble,
+		width = opts.width or UNKNOWN_WIDTH,
+	}
 	local index, unknown = {}, 0
 	for position = #messages, 1, -1 do
 		if messages[position].role == "assistant" and not messages[position].pending then
@@ -376,6 +441,7 @@ function M.build(messages, opts)
 		unknown = unknown,
 		markdown = builder.markdown,
 		options = builder.options,
+		pads = builder.pads,
 	}
 end
 

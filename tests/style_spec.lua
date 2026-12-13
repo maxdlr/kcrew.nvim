@@ -98,10 +98,14 @@ describe("menu style", function()
 
 	it("shows the key of an action in its description", function()
 		local items = menus.chat_items({
-			approval = true,
+			tool = true,
 			nav = { cycle = false, bots = 1, muted = false },
 		}, act)
-		assert.are.equal("ga", helpers.pickable(items)[1].desc)
+		local by_label = {}
+		for _, item in ipairs(helpers.pickable(items)) do
+			by_label[item.label] = item.desc
+		end
+		assert.are.equal("go · opens the chat in the app", by_label["Open in the app"])
 	end)
 
 	it("replaces a glyph from style.glyphs and falls back to ASCII", function()

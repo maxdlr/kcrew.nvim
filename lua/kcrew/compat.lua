@@ -6,6 +6,26 @@ local M = {}
 ---@type { gateway: string[], cli: string[] }
 M.TESTED = { gateway = { "0.15" }, cli = { "0.14" } }
 
+---Lowest `honcho.api_version` kcrew works with
+M.HONCHO_API = 1
+
+---@return string? problem Set when honcho is installed but its API is older than kcrew needs
+function M.honcho_problem()
+	local ok, honcho = pcall(require, "honcho")
+	if not ok or type(honcho) ~= "table" then
+		return nil
+	end
+	local version = honcho.api_version
+	if type(version) == "number" and version >= M.HONCHO_API then
+		return nil
+	end
+	return string.format(
+		"honcho.nvim API v%s is older than the v%d kcrew needs: update maxdlr/honcho.nvim",
+		tostring(version or "?"),
+		M.HONCHO_API
+	)
+end
+
 ---@param text string?
 ---@return { major: integer, minor: integer, patch: integer }?
 function M.parse(text)

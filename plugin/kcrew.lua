@@ -16,6 +16,12 @@ end, {
 	end,
 })
 
+for _, name in ipairs(require("kcrew.actions").NAMES) do
+	vim.keymap.set("n", "<Plug>(kcrew-" .. name:gsub("_", "-") .. ")", function()
+		require("kcrew.actions")[name]()
+	end, { desc = "Kcrew: " .. name:gsub("_", " ") })
+end
+
 vim.api.nvim_create_autocmd("BufReadCmd", {
 	group = vim.api.nvim_create_augroup("kcrew_scheme", { clear = true }),
 	pattern = "kcrew://*",

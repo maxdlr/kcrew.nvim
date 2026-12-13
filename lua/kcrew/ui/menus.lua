@@ -6,20 +6,64 @@ local M = {}
 
 ---@param label string
 ---@param desc string?
----@param action fun()
+---@param action fun()?
 ---@param icon string? Name of a glyph of `kcrew.ui.icons`
+---@param key string? Shortcut of honcho: one character, never one of `h j k i q g G z / ?`
 ---@return table
-local function entry(label, desc, action, icon)
+local function entry(label, desc, action, icon, key)
 	return {
 		label = label,
 		desc = desc,
 		action = action,
 		icon = icon and icons.get(icon) or nil,
 		color = icon and icons.color(icon) or nil,
+		key = key,
 	}
 end
 
 M.entry = entry
+
+---An item that opens a submenu of honcho (`<BS>` or `h` goes back).
+---@param label string
+---@param desc string?
+---@param items fun(): table[]
+---@param icon string?
+---@param key string?
+---@return table
+local function submenu(label, desc, items, icon, key)
+	local item = entry(label, desc, nil, icon, key)
+	item.items = items
+	return item
+end
+
+---@return string The one border color of every menu, dialog and float
+function M.border_color()
+	return require("kcrew.config").get().menu.border_color
+end
+
+---@param title string
+---@param items table[]
+function M.menu(title, items)
+	require("honcho").menu(title, items, { border_color = M.border_color() })
+end
+
+---@param spec table Spec of `honcho.confirm`
+function M.confirm(spec)
+	require("honcho").confirm(vim.tbl_extend("force", { border_color = M.border_color() }, spec))
+end
+
+---@param title string
+---@param choices table[]
+---@param opts table?
+---@param on_done fun(values: any[])
+function M.choose(title, choices, opts, on_done)
+	require("honcho").choose(
+		title,
+		choices,
+		vim.tbl_extend("force", { border_color = M.border_color() }, opts or {}),
+		on_done
+	)
+end
 
 ---@return table A row that only draws a line between two groups
 function M.separator()
@@ -60,28 +104,28 @@ function M.items(bot)
 						notify("Bots", message, vim.log.levels.WARN)
 					end
 				end)
-			end, "app"),
+			end, "app", "O"),
 			entry("Dashboard", "what waits for you, goals, work, links", function()
 				require("kcrew.ui.inspect").open(bot.slug, "dashboard")
-			end, "dashboard"),
+			end, "dashboard", "d"),
 			entry("Artifacts", "documents the bot saved", function()
 				require("kcrew.ui.artifacts").open_list(bot.slug)
-			end, "artifacts"),
-			entry("Inspect the bot", "briefing, rules, goals, activity", function()
-				require("honcho").menu("Inspect · " .. bot.display, require("kcrew.ui.inspect").menu_items(bot.slug))
-			end, "inspect"),
+			end, "artifacts", "A"),
+			submenu("Inspect the bot", "briefing, rules, goals, activity", function()
+				return require("kcrew.ui.inspect").menu_items(bot.slug)
+			end, "inspect", "I"),
 		},
 		{
 			entry("Copy the slug", bot.slug, function()
 				M.copy_slug(bot.slug)
-			end, "slug"),
+			end, "slug", "y"),
 		},
 	})
 end
 
 ---@param bot KcrewBot
 function M.open(bot)
-	require("honcho").menu(bot.display, M.items(bot))
+	M.menu(bot.display, M.items(bot))
 end
 
 ---@class KcrewNavContext
@@ -105,16 +149,16 @@ end
 function M.navigation(ctx)
 	local items = {}
 	if ctx.waiting then
-		table.insert(items, entry("Next bot waiting for me", ctx.waiting.display, run("attention"), "attention"))
+		table.insert(items, entry("Next bot waiting for me", ctx.waiting.display, run("attention"), "attention", "n"))
 	end
 	if ctx.cycle and ctx.bots > 1 then
-		table.insert(items, entry("Next bot", "]b", run("next"), "next"))
-		table.insert(items, entry("Previous bot", "[b", run("prev"), "prev"))
+		table.insert(items, entry("Next bot", "]b", run("next"), "next", "]"))
+		table.insert(items, entry("Previous bot", "[b", run("prev"), "prev", "["))
 	end
 	if ctx.muted then
-		table.insert(items, entry("Unmute notifications", nil, run("mute", "off"), "unmute"))
+		table.insert(items, entry("Unmute notifications", nil, run("mute", "off"), "unmute", "m"))
 	else
-		table.insert(items, entry("Mute notifications", "30 minutes", run("mute", "30m"), "mute"))
+		table.insert(items, entry("Mute notifications", "30 minutes", run("mute", "30m"), "mute", "m"))
 	end
 	return items
 end
@@ -168,7 +212,7 @@ end
 ---@field open_in_app fun()
 ---@field fresh_start fun()
 ---@field fork fun()
----@field inspect fun()
+---@field inspect fun(): table[] Items of the Inspect submenu
 ---@field dashboard fun()
 ---@field search fun()
 ---@field rename fun()
@@ -182,26 +226,26 @@ end
 ---@return table[]
 function M.chat_items(ctx, act)
 	local waiting, cursor, conversation, bot = {}, {}, {}, {}
-	local function add(group, label, desc, action, icon)
-		table.insert(group, entry(label, desc, action, icon))
+	local function add(group, label, desc, action, icon, key)
+		table.insert(group, entry(label, desc, action, icon, key))
 	end
 	if ctx.approval then
-		add(waiting, "Approve the tool call", "ga", act.approve, "approve")
-		add(waiting, "Refuse the tool call", "gd", act.refuse, "refuse")
+		add(waiting, "Approve the tool call", nil, act.approve, "approve", "a")
+		add(waiting, "Refuse the tool call", nil, act.refuse, "refuse", "r")
 		if not ctx.destructive then
-			add(waiting, "Always allow this command", "gA · asks for confirmation", act.always, "always")
+			add(waiting, "Always allow this command", "asks for confirmation", act.always, "always", "A")
 		end
 	end
 	if ctx.question then
-		add(waiting, "Answer the question", "gq", act.answer, "answer")
-		add(waiting, "Dismiss the question", "gx", act.dismiss, "dismiss")
+		add(waiting, "Answer the question", nil, act.answer, "answer", "e")
+		add(waiting, "Dismiss the question", nil, act.dismiss, "dismiss", "x")
 	end
 	if ctx.card then
-		add(waiting, "Apply the card", "shows it; the app applies it", act.apply_card, "approve")
-		add(waiting, "Decline the card", "gc · the bot is told; nothing is applied", act.decline_card, "decline")
+		add(waiting, "Apply the card", "shows it; the app applies it", act.apply_card, "approve", "p")
+		add(waiting, "Decline the card", "the bot is told; nothing is applied", act.decline_card, "decline", "D")
 	end
 	if ctx.busy then
-		add(waiting, "Stop the turn", "<C-c>", act.stop, "stop")
+		add(waiting, "Stop the turn", "<C-c>", act.stop, "stop", "s")
 	end
 	if ctx.options then
 		add(
@@ -209,48 +253,50 @@ function M.chat_items(ctx, act)
 			ctx.options == "active" and "Reply with an option" or "Old options of this answer",
 			"<CR> on the options · the choice goes to the message box",
 			act.options,
-			"answer"
+			"answer",
+			"o"
 		)
 	end
 	if ctx.tool then
-		add(cursor, "Show details", "input and output of the tool call", act.tool_detail, "details")
-		add(cursor, "Open in the app", "go · opens the chat in the app", act.open_in_app, "app")
+		add(cursor, "Show details", "input and output of the tool call", act.tool_detail, "details", "v")
+		add(cursor, "Open in the app", "go · opens the chat in the app", act.open_in_app, "app", "O")
 	end
 	if ctx.ref then
-		add(cursor, "Open the file reference", "gf", act.open_ref, "ref")
+		add(cursor, "Open the file reference", "gf", act.open_ref, "ref", "f")
 	end
 	if ctx.block then
-		add(cursor, "Copy the code block", nil, act.copy_block, "copy")
-		add(cursor, "Open the code block in a scratch buffer", nil, act.scratch, "scratch")
+		add(cursor, "Copy the code block", nil, act.copy_block, "copy", "y")
+		add(cursor, "Open the code block in a scratch buffer", nil, act.scratch, "scratch", "Y")
 	end
 	if ctx.message then
-		add(cursor, "Copy the message", ctx.message, act.copy_message, "copy")
+		add(cursor, "Copy the message", ctx.message, act.copy_message, "copy", "c")
 	end
 	if ctx.refs then
-		add(cursor, "List the file references (quickfix)", "gQ", act.list_refs, "refs")
+		add(cursor, "List the file references (quickfix)", nil, act.list_refs, "refs", "Q")
 	end
-	add(conversation, "Write a message", "i", act.write, "write")
+	add(conversation, "Write a message", "i", act.write, "write", "w")
 	if ctx.fork then
 		add(
 			conversation,
 			ctx.fork == "message" and "Fork from this message" or "Fork the conversation",
 			"a copy to explore from",
 			act.fork,
-			"fork"
+			"fork",
+			"F"
 		)
 	end
-	add(conversation, "Search the history", nil, act.search, "search")
+	add(conversation, "Search the history", nil, act.search, "search", "S")
 	if ctx.conversation then
-		add(bot, "Rename", nil, act.rename, "rename")
-		add(bot, "Change the model", nil, act.model, "model")
-		add(bot, "Close the conversation", "asks for confirmation", act.close, "close")
+		add(bot, "Rename", nil, act.rename, "rename", "R")
+		add(bot, "Change the model", nil, act.model, "model", "M")
+		add(bot, "Close the conversation", "asks for confirmation", act.close, "close", "C")
 	else
-		add(bot, "Dashboard", "what waits for you, goals, work, links", act.dashboard, "dashboard")
-		add(bot, "Inspect this bot", "briefing, rules, goals, activity", act.inspect, "inspect")
+		add(bot, "Dashboard", "what waits for you, goals, work, links", act.dashboard, "dashboard", "d")
+		table.insert(bot, submenu("Inspect this bot", "briefing, rules, goals, activity", act.inspect, "inspect", "I"))
 		if not ctx.tool then
-			add(bot, "Open in the app", "go · opens the bot in the app", act.open_in_app, "app")
+			add(bot, "Open in the app", "go · opens the bot in the app", act.open_in_app, "app", "O")
 		end
-		add(bot, "Start from a clean context", "asks for confirmation", act.fresh_start, "fresh")
+		add(bot, "Start from a clean context", "asks for confirmation", act.fresh_start, "fresh", "Z")
 	end
 	return M.join({ waiting, cursor, conversation, M.navigation(ctx.nav), bot })
 end
@@ -272,49 +318,52 @@ function M.launcher_items(ctx)
 		table.insert(chat, table.remove(navigation, 1))
 	end
 	if ctx.bot then
-		table.insert(chat, entry("Chat", ctx.bot.display, run("chat"), "chat"))
+		table.insert(chat, entry("Chat", ctx.bot.display, run("chat"), "chat", "c"))
 	end
-	table.insert(chat, entry("New bot", "name, goal, workspace", run("new"), "new"))
+	table.insert(chat, entry("New bot", "name, goal, workspace", run("new"), "new", "N"))
 	table.insert(
 		chat,
 		entry("New chat", "default agent, no title", function()
 			require("kcrew").new_chat()
-		end, "newchat")
+		end, "newchat", "t")
 	)
 	table.insert(
 		chat,
-		entry("New chat...", "choose the agent and a title", function()
+		entry("New chat…", "choose the agent and a title", function()
 			require("kcrew").new_chat({ pick = true })
-		end, "newchat")
+		end, "newchat", "T")
 	)
-	table.insert(chat, entry("Bots", "picker", run("bots"), "bots"))
-	table.insert(chat, entry("Chats", "conversations", run("chats"), "chats"))
+	table.insert(chat, entry("Bots", "picker", run("bots"), "bots", "b"))
+	table.insert(chat, entry("Chats", "conversations", run("chats"), "chats", "C"))
 	if ctx.closed then
-		table.insert(chat, entry("Reopen the last closed chat", nil, run("resume"), "reopen"))
+		table.insert(chat, entry("Reopen the last closed chat", nil, run("resume"), "reopen", "r"))
 	end
 	if ctx.bot then
-		table.insert(write, entry("Write a message", ctx.bot.display, run("input"), "write"))
+		table.insert(write, entry("Write a message", ctx.bot.display, run("input"), "write", "w"))
 	end
 	if ctx.file then
-		table.insert(write, entry("Send this file path to a bot", nil, run("send", "file"), "file"))
+		table.insert(write, entry("Send this file path to a bot", nil, run("send", "file"), "file", "f"))
 	end
 	if ctx.diagnostics then
-		table.insert(write, entry("Send the diagnostics to a bot", nil, run("send", "diagnostics"), "diagnostics"))
+		table.insert(write, entry("Send the diagnostics to a bot", nil, run("send", "diagnostics"), "diagnostics", "x"))
 	end
 	if ctx.bot then
-		table.insert(reads, entry("Dashboard", ctx.bot.display, run("inspect", "dashboard " .. ctx.bot.slug), "dashboard"))
+		table.insert(
+			reads,
+			entry("Dashboard", ctx.bot.display, run("inspect", "dashboard " .. ctx.bot.slug), "dashboard", "d")
+		)
 	end
-	table.insert(reads, entry("Artifacts", "picker", run("artifacts"), "artifacts"))
-	table.insert(reads, entry("Usage", "credits spent", run("usage"), "usage"))
-	table.insert(reads, entry("Lessons", "read-only", run("lessons"), "lessons"))
-	table.insert(reads, entry("Scheduled jobs", "read-only", run("crons"), "crons"))
-	table.insert(upkeep, entry("Status", nil, run("status"), "status"))
-	table.insert(upkeep, entry("Log", nil, run("log"), "log"))
+	table.insert(reads, entry("Artifacts", "picker", run("artifacts"), "artifacts", "A"))
+	table.insert(reads, entry("Usage", "credits spent", run("usage"), "usage", "u"))
+	table.insert(reads, entry("Lessons", "read-only", run("lessons"), "lessons", "l"))
+	table.insert(reads, entry("Scheduled jobs", "read-only", run("crons"), "crons", "J"))
+	table.insert(upkeep, entry("Status", nil, run("status"), "status", "s"))
+	table.insert(upkeep, entry("Log", nil, run("log"), "log", "L"))
 	table.insert(
 		upkeep,
 		entry("Health", ":checkhealth kcrew", function()
 			vim.cmd("checkhealth kcrew")
-		end, "health")
+		end, "health", "H")
 	)
 	vim.list_extend(navigation, upkeep)
 	return M.join({ chat, write, reads, navigation })
@@ -345,11 +394,7 @@ function M.launcher_context()
 end
 
 function M.open_launcher()
-	require("honcho").menu(
-		"Kcrew",
-		M.launcher_items(M.launcher_context()),
-		{ border_color = require("kcrew.config").get().menu.border_color }
-	)
+	M.menu("Kcrew", M.launcher_items(M.launcher_context()))
 end
 
 return M

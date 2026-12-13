@@ -11,8 +11,13 @@ describe("doc/kcrew.txt", function()
 
 	it("documents every subcommand of :Kcrew", function()
 		for _, name in ipairs(require("kcrew").SUBCOMMANDS) do
-			local pattern = name == "menu" and ":Kcrew  " or (":Kcrew " .. name)
-			assert.is_truthy(doc:find(pattern, 1, true), "the help does not mention :Kcrew " .. name)
+			assert.is_truthy(doc:find(":Kcrew " .. name, 1, true), "the help does not mention :Kcrew " .. name)
+		end
+	end)
+
+	it("documents every highlight group", function()
+		for name in pairs(require("kcrew.ui.highlights").LINKS) do
+			assert.is_truthy(doc:find("`" .. name .. "`", 1, true), "the help does not mention " .. name)
 		end
 	end)
 

@@ -102,7 +102,7 @@ describe("kcrew.ui.chat", function()
 		assert.is_false(vim.bo[buf].modifiable)
 		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 		assert.are.equal("▎ You", lines[1])
-		assert.are.equal("  hello", lines[2])
+		assert.are.equal("hello", lines[2])
 		assert.are.equal("▎ Mate", lines[4])
 		assert.is_false(vim.bo[buf].modified)
 	end)
@@ -301,7 +301,7 @@ describe("kcrew.ui.chat", function()
 		vim.cmd("edit kcrew://bot/mate")
 		local buf = vim.api.nvim_get_current_buf()
 		support.wait(function()
-			return vim.api.nvim_buf_get_lines(buf, 1, 2, false)[1] == "  restored"
+			return vim.api.nvim_buf_get_lines(buf, 1, 2, false)[1] == "restored"
 		end)
 		assert.are.equal("kcrew", vim.bo[buf].filetype)
 		assert.is_false(vim.bo[buf].modifiable)
@@ -317,6 +317,9 @@ describe("kcrew.ui.chat", function()
 		local buf = open()
 		vim.api.nvim_win_set_cursor(0, { 2, 7 })
 		vim.cmd("normal gf")
+		support.wait(function()
+			return vim.api.nvim_get_current_buf() ~= buf
+		end)
 		assert.are.equal(root .. "/a.lua", vim.fn.resolve(vim.api.nvim_buf_get_name(0)))
 		assert.are.equal(2, vim.fn.line("."))
 		vim.cmd("buffer " .. buf)
@@ -328,7 +331,8 @@ describe("kcrew.ui.chat", function()
 			end
 		end
 		vim.api.nvim_win_set_cursor(0, { target, 8 })
-		vim.cmd("normal gf")
+		pcall(vim.cmd, "normal gf")
+		vim.wait(50)
 		assert.are.equal(buf, vim.api.nvim_get_current_buf())
 		vim.cmd.cd(previous)
 		vim.fn.delete(root, "rf")
@@ -615,23 +619,23 @@ describe("kcrew.ui.chat", function()
 			}
 		end
 
-		it("shows the pending approval in the chat and approves with ga", function()
+		it("shows the pending approval in the chat and approves with the approve action", function()
 			local buf = open()
 			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
 			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 			assert.is_truthy(text:find("Approval needed", 1, true))
-			vim.api.nvim_feedkeys("ga", "x", false)
+			require("kcrew").actions.approve()
 			assert.are.same({ { "mate", "approved" } }, decided)
 		end)
 
-		it("refuses with gd", function()
+		it("refuses with the refuse action", function()
 			open()
 			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
-			vim.api.nvim_feedkeys("gd", "x", false)
+			require("kcrew").actions.refuse()
 			assert.are.same({ { "mate", "rejected" } }, decided)
 		end)
 
-		it("sends nothing on ga until a destructive command is confirmed, and puts Refuse first", function()
+		it("sends nothing on approve until a destructive command is confirmed, and puts Refuse first", function()
 			open()
 			chats.apply_slot(chats.get("mate"), { approval = approval("rm -rf build") })
 			local menu
@@ -640,7 +644,7 @@ describe("kcrew.ui.chat", function()
 					menu = { title = title, items = items }
 				end,
 			}
-			vim.api.nvim_feedkeys("ga", "x", false)
+			require("kcrew").actions.approve()
 			assert.are.same({}, decided)
 			assert.are.equal("Refuse", menu.items[1].label)
 			menu.items[2].action()
@@ -657,7 +661,7 @@ describe("kcrew.ui.chat", function()
 					menu = items
 				end,
 			}
-			vim.api.nvim_feedkeys("ga", "x", false)
+			require("kcrew").actions.approve()
 			local other = vim.tbl_extend("force", approval("rm -rf dist"), { request_id = "9" })
 			chats.apply_slot(chats.get("mate"), { approval = other })
 			menu[2].action()
@@ -665,19 +669,19 @@ describe("kcrew.ui.chat", function()
 			package.loaded["honcho"] = nil
 		end)
 
-		it("asks for a separate confirmation before always allowing a command, Cancel first", function()
+		it("asks for a separate confirmation before always allowing a command", function()
 			open()
 			chats.apply_slot(chats.get("mate"), { approval = approval("touch x") })
-			local menu
+			local spec
 			package.loaded["honcho"] = {
-				menu = function(title, items)
-					menu = { title = title, items = items }
+				confirm = function(given)
+					spec = given
 				end,
 			}
-			vim.api.nvim_feedkeys("gA", "x", false)
+			require("kcrew").actions.always_allow()
 			assert.are.same({}, decided)
-			assert.are.equal("Cancel", menu.items[1].label)
-			menu.items[2].action()
+			assert.are.equal("Always allow", spec.label)
+			spec.on_confirm()
 			assert.are.same({ { "mate", "trust_command" } }, decided)
 			package.loaded["honcho"] = nil
 		end)
@@ -687,20 +691,20 @@ describe("kcrew.ui.chat", function()
 			chats.apply_slot(chats.get("mate"), { approval = approval("rm -rf build") })
 			local offered = false
 			package.loaded["honcho"] = {
-				menu = function()
+				confirm = function()
 					offered = true
 				end,
 			}
-			vim.api.nvim_feedkeys("gA", "x", false)
+			require("kcrew").actions.always_allow()
 			assert.is_false(offered)
 			assert.are.same({}, decided)
 			assert.is_truthy(notified[#notified].message:find("never for good", 1, true))
 			package.loaded["honcho"] = nil
 		end)
 
-		it("says so when ga is pressed with nothing pending", function()
+		it("says so when approve is run with nothing pending", function()
 			open()
-			vim.api.nvim_feedkeys("ga", "x", false)
+			require("kcrew").actions.approve()
 			assert.are.same({}, decided)
 			assert.is_truthy(notified[#notified].message:find("Nothing is waiting", 1, true))
 		end)
@@ -729,24 +733,24 @@ describe("kcrew.ui.chat", function()
 					items[2].action()
 				end,
 			}
-			vim.api.nvim_feedkeys("gq", "x", false)
+			require("kcrew").actions.answer()
 			assert.are.same({ ["Color?"] = "Blue" }, answers)
 			package.loaded["honcho"] = nil
 		end)
 
-		it("dismisses with gx", function()
+		it("dismisses with the dismiss action", function()
 			local dismissed
 			chats.answer = function(_, given, cb)
 				dismissed = given == nil
 				cb(true)
 			end
 			open()
-			vim.api.nvim_feedkeys("gx", "x", false)
+			require("kcrew").actions.dismiss()
 			assert.is_true(dismissed)
 		end)
 	end)
 
-	it("lists the file references of a message in the quickfix list with gQ", function()
+	it("lists the file references of a message in the quickfix list with the refs_quickfix action", function()
 		local root = vim.fn.resolve(vim.fn.tempname())
 		vim.fn.mkdir(root, "p")
 		vim.fn.writefile({ "x", "y", "z" }, root .. "/a.lua")
@@ -755,7 +759,7 @@ describe("kcrew.ui.chat", function()
 		replies = { page({ "see a.lua:2 and a.lua:3, not missing.lua:1" }) }
 		open()
 		vim.api.nvim_win_set_cursor(0, { 2, 0 })
-		vim.cmd("normal gQ")
+		require("kcrew").actions.refs_quickfix()
 		local items = vim.fn.getqflist()
 		assert.are.equal(2, #items)
 		assert.are.equal(2, items[1].lnum)
@@ -768,7 +772,7 @@ describe("kcrew.ui.chat", function()
 	it("says so when a message has no readable reference", function()
 		open()
 		vim.api.nvim_win_set_cursor(0, { 2, 0 })
-		vim.cmd("normal gQ")
+		require("kcrew").actions.refs_quickfix()
 		assert.is_truthy(notified[#notified].message:find("No readable file reference", 1, true))
 	end)
 
@@ -870,6 +874,101 @@ describe("kcrew.ui.chat", function()
 			ui.render(buf)
 			ui.render(buf)
 			assert.are.equal(2, #mentions(buf))
+		end)
+	end)
+
+	describe("menu-first keys", function()
+		---@param buf integer
+		---@return table<string, table>
+		local function maps(buf)
+			local found = {}
+			for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+				found[map.lhs] = map
+			end
+			return found
+		end
+
+		it("maps no key for the actions and leaves gx to Neovim", function()
+			local found = maps(open())
+			for _, lhs in ipairs({ "ga", "gA", "gd", "gq", "gx", "gc", "gQ" }) do
+				assert.is_nil(found[lhs], lhs)
+			end
+			assert.are.equal(1, found["<CR>"].nowait)
+		end)
+
+		it("maps the keys of chat.keys in the chat only", function()
+			require("kcrew.config").setup({ chat = { keys = { approve = "ga", dismiss = "gx" } } })
+			local buf = open()
+			local found = maps(buf)
+			assert.is_truthy(found.ga)
+			assert.is_truthy(found.gx)
+			assert.is_nil(found.gd)
+			local other = vim.api.nvim_create_buf(false, true)
+			assert.is_nil(maps(other).ga)
+		end)
+
+		it("warns once about an unknown action of chat.keys", function()
+			require("kcrew.config").setup({ chat = { keys = { levitate = "gz" } } })
+			open()
+			open()
+			local warnings = vim.tbl_filter(function(entry)
+				return entry.message:find("unknown action `levitate`", 1, true)
+			end, notified)
+			assert.are.equal(1, #warnings)
+		end)
+
+		it("refuses a chat.keys that is not a table of strings", function()
+			local errors = require("kcrew.config").setup({ chat = { keys = { approve = 1 } } })
+			assert.are.equal(1, #errors)
+			assert.are.same({}, require("kcrew.config").get().chat.keys)
+		end)
+
+		it("has a <Plug> mapping that calls each action", function()
+			local called = {}
+			local keymaps = require("kcrew.ui.chat.keymaps")
+			local run = keymaps.run
+			keymaps.run = function(name)
+				table.insert(called, name)
+			end
+			for _, name in ipairs(require("kcrew.actions").NAMES) do
+				local plug = "<Plug>(kcrew-" .. name:gsub("_", "-") .. ")"
+				assert.are_not.equal("", vim.fn.maparg(plug, "n"), plug)
+				vim.api.nvim_feedkeys(vim.keycode(plug), "x", false)
+			end
+			keymaps.run = run
+			assert.are.same(require("kcrew.actions").NAMES, called)
+		end)
+
+		it("offers every action in the <CR> menu", function()
+			local act = setmetatable({}, {
+				__index = function()
+					return function() end
+				end,
+			})
+			local labels = {}
+			local items = require("kcrew.ui.menus").chat_items({
+				approval = true,
+				destructive = false,
+				question = true,
+				card = true,
+				refs = true,
+				message = "assistant",
+				nav = { cycle = false, bots = 1, muted = false },
+			}, act)
+			for _, item in ipairs(helpers.pickable(items)) do
+				labels[item.label] = true
+			end
+			for _, label in ipairs({
+				"Approve the tool call",
+				"Always allow this command",
+				"Refuse the tool call",
+				"Answer the question",
+				"Dismiss the question",
+				"Decline the card",
+				"List the file references (quickfix)",
+			}) do
+				assert.is_true(labels[label], label)
+			end
 		end)
 	end)
 end)

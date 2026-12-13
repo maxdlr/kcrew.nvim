@@ -184,4 +184,25 @@ describe(":Kcrew", function()
 	it("loads the plugin file only once", function()
 		assert.is_true(vim.g.loaded_kcrew)
 	end)
+
+	it("names the <leader>k group for which-key when it is loaded, and maps nothing", function()
+		local added
+		package.loaded["which-key"] = {
+			add = function(spec)
+				added = spec
+			end,
+		}
+		local before = #vim.api.nvim_get_keymap("n")
+		require("kcrew").setup({})
+		package.loaded["which-key"] = nil
+		assert.are.same({ { "<leader>k", group = "Kcrew" } }, added)
+		assert.are.equal(before, #vim.api.nvim_get_keymap("n"))
+	end)
+
+	it("does nothing for which-key when it is not loaded", function()
+		package.loaded["which-key"] = nil
+		assert.has_no.errors(function()
+			require("kcrew").label_keys()
+		end)
+	end)
 end)

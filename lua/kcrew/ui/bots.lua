@@ -81,75 +81,32 @@ local function current_items()
 end
 
 function M.picker()
-	require("snacks").picker({
-		title = "Kcrew · Bots",
-		layout = preview.layout(),
-		finder = current_items,
-		format = M.format,
-		preview = function(ctx)
-			preview.show(ctx, M.preview(ctx.item))
-		end,
-		confirm = function(picker, item)
-			picker:close()
-			if item then
-				vim.schedule(function()
-					require("kcrew").chat(item.bot.slug)
-				end)
-			end
-		end,
-		actions = {
-			kcrew_vsplit = function(picker, item)
-				if not item then
-					return
-				end
-				picker:close()
-				vim.schedule(function()
-					require("kcrew").chat(item.bot.slug, { split = true })
-				end)
-			end,
-			kcrew_menu = function(picker, item)
-				if not item then
-					return
-				end
-				picker:close()
-				vim.schedule(function()
-					require("kcrew.ui.menus").open(item.bot)
-				end)
-			end,
-			kcrew_new = function(picker)
-				picker:close()
-				vim.schedule(function()
-					require("kcrew").new_bot()
-				end)
-			end,
-			kcrew_refresh = function(picker)
-				bots.refresh(function(_, message)
-					if message then
-						return notify("Bots", message, vim.log.levels.WARN)
-					end
-					picker:find({ refresh = true })
-				end)
+	require("snacks").picker(vim.tbl_extend(
+		"force",
+		{
+			title = "Kcrew · Bots",
+			layout = preview.layout(),
+			finder = current_items,
+			format = M.format,
+			preview = function(ctx)
+				preview.show(ctx, M.preview(ctx.item))
 			end,
 		},
-		win = {
-			input = {
-				keys = {
-					["<A-d>"] = { "kcrew_vsplit", mode = { "n", "i" }, desc = "Open in a vertical split" },
-					["<C-a>"] = { "kcrew_menu", mode = { "n", "i" }, desc = "Actions" },
-					["<C-n>"] = { "kcrew_new", mode = { "n", "i" }, desc = "New bot" },
-					["<C-r>"] = { "kcrew_refresh", mode = { "n", "i" }, desc = "Refresh" },
-				},
-			},
-			list = {
-				keys = {
-					["<A-d>"] = { "kcrew_vsplit", desc = "Open in a vertical split" },
-					["<C-a>"] = { "kcrew_menu", desc = "Actions" },
-					["<C-n>"] = { "kcrew_new", desc = "New bot" },
-					["<C-r>"] = { "kcrew_refresh", desc = "Refresh" },
-				},
-			},
-		},
-	})
+		require("kcrew.ui.pickers").options({
+			title = "Bots",
+			open = function(item, split)
+				require("kcrew").chat(item.bot.slug, split and { split = true } or nil)
+			end,
+			menu = function(item)
+				require("kcrew.ui.menus").open(item.bot)
+			end,
+			new = function()
+				require("kcrew").new_bot()
+			end,
+			new_desc = "New bot",
+			refresh = bots.refresh,
+		})
+	))
 end
 
 function M.open()

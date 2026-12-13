@@ -148,7 +148,9 @@ function M.build(input)
 	local first = #view.lines
 	if waiting.approval then
 		push(
-			"▌ Approval · " .. format.truncate(waiting.approval.tool, TEXT_WIDTH) .. "  (<CR>: ga approves in the chat)",
+			"▌ Approval · "
+				.. format.truncate(waiting.approval.tool, TEXT_WIDTH)
+				.. "  (<CR>: open the chat, then <CR> approves)",
 			"KcrewApproval",
 			{ kind = "chat" }
 		)
@@ -160,7 +162,7 @@ function M.build(input)
 		push(
 			"▌ Question · "
 				.. format.truncate(item and item.question or "", TEXT_WIDTH)
-				.. "  (<CR>: gq answers in the chat)",
+				.. "  (<CR>: open the chat, then <CR> answers)",
 			"KcrewQuestion",
 			{ kind = "chat" }
 		)
@@ -453,22 +455,17 @@ function M.attach(buf, slug)
 			states[buf] = nil
 		end,
 	})
-	local function map(lhs, fn, desc)
-		vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "Kcrew: " .. desc })
-	end
-	map("R", function()
-		M.load(buf)
-	end, "refresh")
-	map("<CR>", function()
-		run_action(buf)
-	end, "open the line")
-	map("q", function()
-		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
-			vim.cmd.close()
-		else
-			vim.cmd.bdelete()
-		end
-	end, "close")
+	require("kcrew.ui.keys").attach(buf, {
+		refresh = function()
+			M.load(buf)
+		end,
+		open_in_app = function()
+			require("kcrew.ui.keys").open_bot_in_app(slug)
+		end,
+		act = function()
+			run_action(buf)
+		end,
+	})
 	M.load(buf)
 end
 

@@ -91,7 +91,7 @@ function M.new()
 		if failed(err and err.message) or not agents then
 			return
 		end
-		require("honcho").menu("New chat · agent", M.agent_items(agents))
+		require("kcrew.ui.menus").menu("New chat · agent", M.agent_items(agents))
 	end)
 end
 
@@ -135,7 +135,7 @@ function M.choose_model(key)
 			return
 		end
 		local current = sessions.get(key) and sessions.get(key).model or ""
-		require("honcho").menu(
+		require("kcrew.ui.menus").menu(
 			"Change the model",
 			M.model_items(models, current, function(model)
 				sessions.set_model(key, model.name, function(deferred, message)
@@ -174,22 +174,20 @@ function M.close(key)
 		end
 		local detail = workers > 0 and string.format("%d running worker(s) will be closed too", workers)
 			or "the history is kept"
-		require("honcho").menu("Close this conversation?", {
-			{ label = "Cancel", desc = "nothing is closed", icon = icons.get("cancel"), action = function() end },
-			{
-				label = "Close the conversation",
-				desc = detail,
-				icon = icons.get("close"),
-				color = "danger",
-				action = function()
-					sessions.close(key, function(ok, close_message)
-						if failed(close_message) or not ok then
-							return
-						end
-						notify("Chats", "Closed. `:Kcrew resume` reopens it.", vim.log.levels.INFO)
-					end)
-				end,
-			},
+		require("kcrew.ui.menus").confirm({
+			title = "Close this conversation?",
+			lines = { detail },
+			label = "Close the conversation",
+			icon = icons.get("close"),
+			color = "danger",
+			on_confirm = function()
+				sessions.close(key, function(ok, close_message)
+					if failed(close_message) or not ok then
+						return
+					end
+					notify("Chats", "Closed. `:Kcrew resume` reopens it.", vim.log.levels.INFO)
+				end)
+			end,
 		})
 	end)
 end

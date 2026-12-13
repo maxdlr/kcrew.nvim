@@ -2,6 +2,9 @@ local notify = require("kcrew.notify").notify
 
 local M = {}
 
+---@type KcrewActions
+M.actions = require("kcrew.actions")
+
 M.SUBCOMMANDS = {
 	"status",
 	"log",
@@ -58,6 +61,14 @@ function M.watch_exit()
 	})
 end
 
+---Names the `<leader>k` prefix of the examples in the help; nothing is mapped, and nothing happens without which-key.
+function M.label_keys()
+	local which = package.loaded["which-key"]
+	if type(which) == "table" and type(which.add) == "function" then
+		which.add({ { "<leader>k", group = "Kcrew" } })
+	end
+end
+
 ---@param opts table?
 ---@return string[] errors
 function M.setup(opts)
@@ -65,6 +76,11 @@ function M.setup(opts)
 	local errors = config.setup(opts)
 	require("kcrew.log").setup(config.get().log)
 	M.watch_exit()
+	M.label_keys()
+	local problem = require("kcrew.compat").honcho_problem()
+	if problem then
+		notify("Dependency", problem, vim.log.levels.WARN)
+	end
 	return errors
 end
 
@@ -127,7 +143,7 @@ function M.usage(args)
 		elseif vim.tbl_contains(require("kcrew.api.ops").USAGE_GROUPS, word) then
 			by = word
 		else
-			return notify("Usage", "Usage: :Kcrew usage [days (1-30)] [day|model|agent|channel|session]", vim.log.levels.INFO)
+			return notify("Usage", "Use `:Kcrew usage [days (1-30)] [day|model|agent|channel|session]`.", vim.log.levels.INFO)
 		end
 	end
 	require("kcrew.ui.ops").open("usage", { days = days, by = by })
@@ -348,7 +364,11 @@ function M.command(args, range, bang)
 		if name == "newchat" then
 			return M.new_chat({ pick = bang })
 		end
-		M[name](rest ~= "" and rest or nil, range)
+		local arg = rest ~= "" and rest or nil
+		if name == "send" then
+			return M.send(arg, range)
+		end
+		M[name](arg)
 	end
 	if NEEDS_GATEWAY[name] then
 		return require("kcrew.core.starter").ensure(run)

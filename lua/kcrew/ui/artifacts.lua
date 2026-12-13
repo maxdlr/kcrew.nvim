@@ -303,22 +303,14 @@ function M.attach(buf, slug)
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].modifiable = false
-	local function map(lhs, fn, desc)
-		vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, desc = "Kcrew: " .. desc })
-	end
-	map("R", function()
-		M.load(buf, slug)
-	end, "refresh")
-	map("go", function()
-		M.open_in_app(slug)
-	end, "open in the app")
-	map("q", function()
-		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
-			vim.cmd.close()
-		else
-			vim.cmd.bdelete()
-		end
-	end, "close")
+	require("kcrew.ui.keys").attach(buf, {
+		refresh = function()
+			M.load(buf, slug)
+		end,
+		open_in_app = function()
+			M.open_in_app(slug)
+		end,
+	})
 	write(buf, { "Loading…" })
 	M.load(buf, slug)
 end

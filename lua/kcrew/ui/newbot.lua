@@ -110,7 +110,7 @@ local function paint()
 	if vim.api.nvim_win_is_valid(form.hint) then
 		local buf = vim.api.nvim_win_get_buf(form.hint)
 		vim.bo[buf].modifiable = true
-		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { form.busy and "Creating the bot..." or HINT })
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { form.busy and "Creating the bot…" or HINT })
 		vim.bo[buf].modifiable = false
 	end
 end
@@ -255,17 +255,15 @@ function M.pick_workspace()
 	add("git root or working directory  " .. newbot.default_workspace(), newbot.default_workspace())
 	add("working directory  " .. vim.fn.getcwd(), vim.fn.getcwd())
 	vim.cmd.stopinsert()
-	vim.ui.select(items, {
-		prompt = "Workspace",
-		format_item = function(item)
-			return item.label
+	require("kcrew.ui.menus").choose("Workspace", items, {
+		on_close = function()
+			if M.form == form then
+				M.focus("workspace")
+			end
 		end,
-	}, function(item)
-		if item and M.form == form then
-			set_text("workspace", item.value)
-		end
+	}, function(values)
 		if M.form == form then
-			M.focus("workspace")
+			set_text("workspace", values[1])
 		end
 	end)
 end

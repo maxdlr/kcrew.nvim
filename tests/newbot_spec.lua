@@ -385,9 +385,16 @@ describe("creating a bot", function()
 					diagnostics = false,
 				}))
 			)
-			assert.are.same({ "Chat", "New bot", "New chat", "New chat...", "Bots", "Chats" }, vim.list_slice(labels, 1, 6))
-			local text = table.concat(vim.fn.readfile(vim.fn.getcwd() .. "/lua/kcrew/ui/bots.lua"), "\n")
-			assert.is_truthy(text:find('["<C-n>"] = { "kcrew_new"', 1, true))
+			assert.are.same({ "Chat", "New bot", "New chat", "New chat…", "Bots", "Chats" }, vim.list_slice(labels, 1, 6))
+			local picked = require("kcrew.ui.pickers").options({
+				title = "Bots",
+				open = function() end,
+				menu = function() end,
+				new = function() end,
+				new_desc = "New bot",
+				refresh = function() end,
+			})
+			assert.are.equal("kcrew_new", picked.win.input.keys["<C-n>"][1])
 		end)
 
 		it("lists both subcommands", function()

@@ -46,6 +46,10 @@ function M.open(tool)
 		title = " Tool call ",
 	})
 	vim.api.nvim_set_option_value("wrap", true, { scope = "local", win = win })
+	local border = require("honcho.highlight").border(require("kcrew.ui.menus").border_color())
+	if border then
+		vim.api.nvim_set_option_value("winhighlight", border, { scope = "local", win = win })
+	end
 	for _, lhs in ipairs({ "q", "<Esc>" }) do
 		vim.keymap.set("n", lhs, function()
 			pcall(vim.api.nvim_win_close, win, true)

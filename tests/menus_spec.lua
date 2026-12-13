@@ -199,7 +199,7 @@ describe("kcrew.ui.menus", function()
 
 		it("starts with the chat of the last bot, then the picker", function()
 			local list = labels(menus.launcher_items(ctx()))
-			assert.are.same({ "Chat", "New bot", "New chat", "New chat...", "Bots", "Chats" }, vim.list_slice(list, 1, 6))
+			assert.are.same({ "Chat", "New bot", "New chat", "New chat…", "Bots", "Chats" }, vim.list_slice(list, 1, 6))
 		end)
 
 		it("offers to reopen the last closed chat only when there is one", function()
@@ -235,6 +235,62 @@ describe("kcrew.ui.menus", function()
 		it("ends with the status, the log and the health check", function()
 			local list = labels(menus.launcher_items(ctx()))
 			assert.are.same({ "Status", "Log", "Health" }, vim.list_slice(list, #list - 2, #list))
+		end)
+	end)
+
+	describe("keys", function()
+		---@param items table[]
+		local function check(items)
+			local seen = {}
+			for _, item in ipairs(helpers.pickable(items)) do
+				assert.is_truthy(item.key, "no key on " .. item.label)
+				assert.are.equal(1, #item.key)
+				assert.is_nil(("hjkiqgGz/?"):find(item.key, 1, true), item.key .. " is reserved by honcho")
+				assert.is_nil(seen[item.key], "key " .. item.key .. " is used twice")
+				seen[item.key] = true
+			end
+		end
+
+		it("gives every item of the chat menu its own key, whatever the context", function()
+			check(menus.chat_items(
+				chat_ctx({
+					approval = true,
+					question = true,
+					card = true,
+					busy = true,
+					options = "active",
+					tool = true,
+					ref = true,
+					block = true,
+					message = "assistant",
+					refs = true,
+					fork = "message",
+					nav = { cycle = true, bots = 3, waiting = { display = "Ada" }, muted = false },
+				}),
+				act
+			))
+			check(menus.chat_items(chat_ctx({ conversation = true }), act))
+		end)
+
+		it("gives every item of the general menu its own key", function()
+			check(menus.launcher_items({
+				nav = { cycle = true, bots = 3, waiting = { display = "Ada" }, muted = false },
+				bot = { slug = "mate", display = "Mate" },
+				closed = true,
+				file = true,
+				diagnostics = true,
+			}))
+		end)
+
+		it("keeps Inspect a submenu of the facets", function()
+			local item
+			for _, candidate in ipairs(menus.chat_items(chat_ctx(), act)) do
+				if candidate.label == "Inspect this bot" then
+					item = candidate
+				end
+			end
+			assert.is_function(item.items)
+			assert.is_nil(item.action)
 		end)
 	end)
 end)

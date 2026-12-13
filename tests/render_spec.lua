@@ -221,7 +221,7 @@ describe("kcrew.ui.render", function()
 			local text = table.concat(out.lines, "\n")
 			assert.is_truthy(text:find("▌ Approval needed · touch x", 1, true))
 			assert.is_truthy(text:find("    touch x", 1, true))
-			assert.is_truthy(text:find("ga approve · gd refuse · gA always allow", 1, true))
+			assert.is_truthy(text:find("<CR> approve, refuse or always allow", 1, true))
 			assert.are.equal(1, #out.index)
 		end)
 
@@ -247,7 +247,7 @@ describe("kcrew.ui.render", function()
 				"  Which color?",
 				"  1. Red",
 				"  2. Blue  calm",
-				"  gq answer · gx dismiss · go open in the app",
+				"  <CR> answer or dismiss · go open in the app",
 			}, out.lines)
 		end)
 

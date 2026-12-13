@@ -245,16 +245,14 @@ function M.attach(buf, slug, kind)
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].filetype = "markdown"
 	vim.bo[buf].modifiable = false
-	vim.keymap.set("n", "R", function()
-		M.load(buf, slug, kind)
-	end, { buffer = buf, silent = true, desc = "Kcrew: refresh" })
-	vim.keymap.set("n", "q", function()
-		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
-			vim.cmd.close()
-		else
-			vim.cmd.bdelete()
-		end
-	end, { buffer = buf, silent = true, desc = "Kcrew: close" })
+	require("kcrew.ui.keys").attach(buf, {
+		refresh = function()
+			M.load(buf, slug, kind)
+		end,
+		open_in_app = function()
+			require("kcrew.ui.keys").open_bot_in_app(slug)
+		end,
+	})
 	write(buf, { "Loading…" })
 	M.load(buf, slug, kind)
 end
@@ -295,11 +293,13 @@ function M.menu_items(slug)
 		goals = "goals, key results, reports",
 		activity = "when it ran",
 	}
+	local keys = { briefing = "b", rules = "r", goals = "o", activity = "a" }
 	for _, kind in ipairs(inspect_api.KINDS) do
 		table.insert(items, {
 			label = TITLES[kind],
 			desc = descriptions[kind],
 			icon = require("kcrew.ui.icons").get("inspect"),
+			key = keys[kind],
 			action = function()
 				M.open(slug, kind)
 			end,

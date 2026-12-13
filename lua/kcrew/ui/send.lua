@@ -121,15 +121,11 @@ function M.run(kind, slug, range)
 		if #list == 0 then
 			return notify("Send", "No bots found on this gateway.", vim.log.levels.INFO)
 		end
-		vim.ui.select(list, {
-			prompt = "Send to which bot?",
-			format_item = function(bot)
-				return require("kcrew.ui.icons").get("bots") .. "  " .. bot.display
-			end,
-		}, function(bot)
-			if bot then
-				hand_over(bot.slug, text)
-			end
+		local choices = vim.tbl_map(function(bot)
+			return { value = bot.slug, label = bot.display, icon = require("kcrew.ui.icons").get("bots") }
+		end, list)
+		require("kcrew.ui.menus").choose("Send to which bot?", choices, nil, function(values)
+			hand_over(values[1], text)
 		end)
 	end
 	require("kcrew.core.starter").ensure(function()

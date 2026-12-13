@@ -86,7 +86,12 @@ local function check_dependencies(items)
 		add(items, "error", "snacks.nvim not found (required for pickers)")
 	end
 	if M.has_module("honcho") then
-		add(items, "ok", "honcho.nvim found")
+		local problem = require("kcrew.compat").honcho_problem()
+		if problem then
+			add(items, "warn", problem)
+		else
+			add(items, "ok", "honcho.nvim found")
+		end
 	else
 		add(items, "error", "honcho.nvim not found (required for menus and confirmations)")
 	end

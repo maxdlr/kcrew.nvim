@@ -85,16 +85,11 @@ local function prepare(buf, facet, opts)
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].filetype = "markdown"
 	vim.bo[buf].modifiable = false
-	vim.keymap.set("n", "R", function()
-		M.load(buf, facet, opts)
-	end, { buffer = buf, silent = true, desc = "Kcrew: refresh" })
-	vim.keymap.set("n", "q", function()
-		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
-			vim.cmd.close()
-		else
-			vim.cmd.bdelete()
-		end
-	end, { buffer = buf, silent = true, desc = "Kcrew: close" })
+	require("kcrew.ui.keys").attach(buf, {
+		refresh = function()
+			M.load(buf, facet, opts)
+		end,
+	})
 	write(buf, { "Loading…" })
 	M.load(buf, facet, opts)
 end

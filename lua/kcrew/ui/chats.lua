@@ -70,73 +70,32 @@ end
 
 function M.picker()
 	local ui = require("kcrew.ui.sessions")
-	require("snacks").picker({
-		title = "Kcrew · Chats",
-		layout = preview.layout(),
-		finder = function()
-			return M.to_items(sessions.ordered())
-		end,
-		format = M.format,
-		preview = function(ctx)
-			preview.show(ctx, M.preview(ctx.item))
-		end,
-		confirm = function(picker, item)
-			picker:close()
-			if item then
-				vim.schedule(function()
-					ui.open(item.session.key)
-				end)
-			end
-		end,
-		actions = {
-			kcrew_vsplit = function(picker, item)
-				if item then
-					picker:close()
-					vim.schedule(function()
-						ui.open(item.session.key, { split = true })
-					end)
-				end
+	require("snacks").picker(vim.tbl_extend(
+		"force",
+		{
+			title = "Kcrew · Chats",
+			layout = preview.layout(),
+			finder = function()
+				return M.to_items(sessions.ordered())
 			end,
-			kcrew_menu = function(picker, item)
-				if item then
-					picker:close()
-					vim.schedule(function()
-						require("honcho").menu(item.session.title, ui.menu_items(item.session))
-					end)
-				end
-			end,
-			kcrew_new = function(picker)
-				picker:close()
-				vim.schedule(ui.new)
-			end,
-			kcrew_refresh = function(picker)
-				sessions.refresh(function(_, message)
-					if message then
-						return notify("Chats", message, vim.log.levels.WARN)
-					end
-					picker:find({ refresh = true })
-				end)
+			format = M.format,
+			preview = function(ctx)
+				preview.show(ctx, M.preview(ctx.item))
 			end,
 		},
-		win = {
-			input = {
-				keys = {
-					["<A-d>"] = { "kcrew_vsplit", mode = { "n", "i" }, desc = "Open in a vertical split" },
-					["<C-a>"] = { "kcrew_menu", mode = { "n", "i" }, desc = "Actions" },
-					["<C-n>"] = { "kcrew_new", mode = { "n", "i" }, desc = "New chat" },
-					["<C-r>"] = { "kcrew_refresh", mode = { "n", "i" }, desc = "Refresh" },
-				},
-			},
-			list = {
-				keys = {
-					["<A-d>"] = { "kcrew_vsplit", desc = "Open in a vertical split" },
-					["<C-a>"] = { "kcrew_menu", desc = "Actions" },
-					["<C-n>"] = { "kcrew_new", desc = "New chat" },
-					["<C-r>"] = { "kcrew_refresh", desc = "Refresh" },
-				},
-			},
-		},
-	})
+		require("kcrew.ui.pickers").options({
+			title = "Chats",
+			open = function(item, split)
+				ui.open(item.session.key, split and { split = true } or nil)
+			end,
+			menu = function(item)
+				require("kcrew.ui.menus").menu(item.session.title, ui.menu_items(item.session))
+			end,
+			new = ui.new,
+			new_desc = "New chat",
+			refresh = sessions.refresh,
+		})
+	))
 end
 
 function M.open()

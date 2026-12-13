@@ -312,13 +312,7 @@ describe("kcrew.ui.chat card menu", function()
 		assert.is_truthy(labels[1]:find(card.title, 1, true))
 		assert.is_truthy(labels[2]:find("Risk:", 1, true))
 		assert.is_true(vim.tbl_contains(labels, "Open in the app to apply"))
-		local here
-		for _, item in ipairs(menu.items) do
-			if item.label == "Apply here" then
-				here = item
-			end
-		end
-		assert.is_truthy(here.disabled)
+		assert.is_false(vim.tbl_contains(labels, "Apply here"))
 		for _, item in ipairs(menu.items) do
 			if item.label == "Open in the app to apply" then
 				item.action()
