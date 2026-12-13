@@ -146,7 +146,7 @@ end
 
 ---@param bot_slug string?
 function M.picker(bot_slug)
-	require("snacks").picker({
+	require("kcrew.ui.menus").picker({
 		title = "Kcrew · Artifacts" .. (bot_slug and (" · " .. bot_slug) or ""),
 		layout = preview.layout(),
 		finder = function()
@@ -320,12 +320,12 @@ function M.open(slug)
 	local name = M.uri(slug)
 	local existing = vim.fn.bufnr(name)
 	if existing ~= -1 and vim.api.nvim_buf_is_valid(existing) then
-		vim.api.nvim_set_current_buf(existing)
+		require("kcrew.ui.info").show(existing, "Artifact · " .. slug)
 		return M.load(existing, slug)
 	end
 	local buf = vim.api.nvim_create_buf(true, false)
 	vim.api.nvim_buf_set_name(buf, name)
-	vim.api.nvim_set_current_buf(buf)
+	require("kcrew.ui.info").show(buf, "Artifact · " .. slug)
 	M.attach(buf, slug)
 end
 

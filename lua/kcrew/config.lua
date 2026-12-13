@@ -15,8 +15,13 @@ local notify = require("kcrew.notify").notify
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
 ---@field signs boolean A colored mark in the gutter at the start of each message
 ---@field keys table<string, string> Chat buffer keys for actions by name (see `kcrew.actions`), e.g. `{ approve = "ga" }`
+---@field max_messages integer Messages kept in a chat buffer and in memory (at least 5); older ones load by pages. 0 keeps everything
+
+---@class KcrewUiConfig
+---@field info "float"|"split" Where the informational views (dashboard, inspect, usage, artifact, details) open: one centered float, or a split
 
 ---@class KcrewInputConfig
+---@field layout "float"|"split" The message box floats over the bottom of its chat window, or is a split under it
 ---@field window_keys boolean Ctrl-h/j/k/l move between windows in the message box (Ctrl-j then no longer makes a new line)
 ---@field image_dir string? Folder of the images pasted in the message box (default: `kcrew-images` in the OS temp folder)
 ---@field image_max_age_hours integer Pasted images older than this are deleted
@@ -49,6 +54,7 @@ local notify = require("kcrew.notify").notify
 ---@field default_bot string?
 ---@field history KcrewHistoryConfig
 ---@field chat KcrewChatConfig
+---@field ui KcrewUiConfig
 ---@field input KcrewInputConfig
 ---@field app KcrewAppConfig
 ---@field approval KcrewApprovalConfig
@@ -79,8 +85,10 @@ local defaults = {
 		relativenumber = true,
 		signs = true,
 		keys = {},
+		max_messages = 40,
 	},
-	input = { window_keys = true, image_dir = nil, image_max_age_hours = 24, max_height = 15 },
+	ui = { info = "float" },
+	input = { layout = "float", window_keys = true, image_dir = nil, image_max_age_hours = 24, max_height = 15 },
 	app = { autostart = true, start_timeout_ms = 30000 },
 	approval = {
 		confirm = {
@@ -232,6 +240,16 @@ local function key_map()
 	}
 end
 
+---@return KcrewRule
+local function message_limit()
+	return {
+		check = function(value)
+			return type(value) == "number" and value % 1 == 0 and (value == 0 or (value >= 5 and value <= 100000))
+		end,
+		expected = "0 (no limit) or an integer of at least 5",
+	}
+end
+
 ---@type table<string, KcrewRule>
 local SCHEMA = {
 	["app.autostart"] = kind("boolean"),
@@ -253,6 +271,9 @@ local SCHEMA = {
 	["chat.relativenumber"] = kind("boolean"),
 	["chat.signs"] = kind("boolean"),
 	["chat.keys"] = key_map(),
+	["chat.max_messages"] = message_limit(),
+	["ui.info"] = one_of({ "float", "split" }),
+	["input.layout"] = one_of({ "float", "split" }),
 	["input.window_keys"] = kind("boolean"),
 	["input.image_dir"] = text(),
 	["input.image_max_age_hours"] = integer(1, 720),

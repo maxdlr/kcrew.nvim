@@ -5,6 +5,9 @@ local M = {}
 
 ---Closes the window, or the buffer when it is the last window of the tab.
 function M.close()
+	if require("kcrew.ui.info").close() then
+		return
+	end
 	if #vim.api.nvim_tabpage_list_wins(0) > 1 then
 		vim.cmd.close()
 	else
@@ -39,6 +42,68 @@ function M.url_under_cursor()
 	return nil
 end
 
+---@param path string
+---@return integer? A normal window, in any tab, that shows the file
+local function window_showing(path)
+	local full = vim.fn.fnamemodify(path, ":p")
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_get_name(buf) == full then
+			for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+				if vim.api.nvim_win_get_config(win).relative == "" then
+					return win
+				end
+			end
+		end
+	end
+end
+
+---@return integer? The chat window of the current window: itself, the chat its box floats over, else one of the tab
+local function chat_window()
+	local chat = require("kcrew.ui.chat")
+	local current = vim.api.nvim_get_current_win()
+	local linked = vim.w[current].kcrew_chat_win
+	if linked and vim.api.nvim_win_is_valid(linked) then
+		return linked
+	end
+	if chat.identity(vim.api.nvim_win_get_buf(current)) then
+		return current
+	end
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if chat.identity(vim.api.nvim_win_get_buf(win)) and vim.api.nvim_win_get_config(win).relative == "" then
+			return win
+		end
+	end
+end
+
+---Opens a file: in the window that already shows it, in any tab; else in a vertical split to the right of the chat
+---window, never in the chat nor in its box; else (no chat in sight) in the window the user came from when it is not
+---a Kcrew buffer. The informational float, if the file is opened from it, closes first.
+---@param path string
+---@param lnum integer?
+function M.open_file(path, lnum)
+	require("kcrew.ui.info").close()
+	local shown = window_showing(path)
+	local chat_win = not shown and chat_window()
+	if shown then
+		vim.api.nvim_set_current_win(shown)
+	elseif chat_win then
+		vim.api.nvim_set_current_win(chat_win)
+		vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(path))
+	else
+		local previous = vim.fn.win_getid(vim.fn.winnr("#"))
+		if previous ~= 0 and previous ~= vim.api.nvim_get_current_win() then
+			local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(previous))
+			if not vim.startswith(name, "kcrew://") then
+				vim.api.nvim_set_current_win(previous)
+			end
+		end
+		vim.cmd.edit(vim.fn.fnameescape(path))
+	end
+	if lnum then
+		pcall(vim.api.nvim_win_set_cursor, 0, { lnum, 0 })
+	end
+end
+
 ---Opens the file reference under the cursor, in the window the user came from when it is not a Kcrew buffer.
 ---@return boolean opened False when there is no readable file reference under the cursor
 function M.open_ref_under_cursor()
@@ -47,15 +112,7 @@ function M.open_ref_under_cursor()
 	if not ref or not path then
 		return false
 	end
-	local previous = vim.fn.win_getid(vim.fn.winnr("#"))
-	if previous ~= 0 and previous ~= vim.api.nvim_get_current_win() then
-		local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(previous))
-		if not vim.startswith(name, "kcrew://") then
-			vim.api.nvim_set_current_win(previous)
-		end
-	end
-	vim.cmd.edit(vim.fn.fnameescape(path))
-	pcall(vim.api.nvim_win_set_cursor, 0, { ref.first, 0 })
+	M.open_file(path, ref.first)
 	return true
 end
 

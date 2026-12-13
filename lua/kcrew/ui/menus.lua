@@ -41,15 +41,36 @@ function M.border_color()
 	return require("kcrew.config").get().menu.border_color
 end
 
+---Every menu, dialog and prompt gives the focus back (window, cursor, mode) when it closes, unless what
+---was chosen moved it on purpose: see `kcrew.ui.focus`.
 ---@param title string
 ---@param items table[]
-function M.menu(title, items)
-	require("honcho").menu(title, items, { border_color = M.border_color() })
+---@param origin KcrewFocus? Where to give the focus back to, when it is not where the menu is opened
+function M.menu(title, items, origin)
+	local focus = require("kcrew.ui.focus")
+	local guard = focus.guard(origin)
+	require("honcho").menu(title, focus.wrap_items(guard, items), {
+		border_color = M.border_color(),
+		on_close = function()
+			guard:finish()
+		end,
+	})
 end
 
 ---@param spec table Spec of `honcho.confirm`
 function M.confirm(spec)
-	require("honcho").confirm(vim.tbl_extend("force", { border_color = M.border_color() }, spec))
+	local focus = require("kcrew.ui.focus")
+	local guard = focus.guard()
+	require("honcho").confirm(vim.tbl_extend("force", { border_color = M.border_color() }, spec, {
+		on_confirm = guard:wrap(spec.on_confirm),
+		on_cancel = guard:wrap(spec.on_cancel),
+		on_close = function()
+			if spec.on_close then
+				spec.on_close()
+			end
+			guard:finish()
+		end,
+	}))
 end
 
 ---@param title string
@@ -57,12 +78,33 @@ end
 ---@param opts table?
 ---@param on_done fun(values: any[])
 function M.choose(title, choices, opts, on_done)
+	local focus = require("kcrew.ui.focus")
+	local guard = focus.guard()
+	opts = opts or {}
 	require("honcho").choose(
 		title,
 		choices,
-		vim.tbl_extend("force", { border_color = M.border_color() }, opts or {}),
-		on_done
+		vim.tbl_extend("force", { border_color = M.border_color() }, opts, {
+			on_close = function()
+				if opts.on_close then
+					opts.on_close()
+				end
+				guard:finish()
+			end,
+		}),
+		guard:wrap(on_done)
 	)
+end
+
+---@param opts table Options of `vim.ui.input`
+---@param on_done fun(text: string?)
+function M.input(opts, on_done)
+	require("kcrew.ui.focus").input(opts, on_done)
+end
+
+---@param spec table Spec of `Snacks.picker`
+function M.picker(spec)
+	return require("kcrew.ui.focus").picker(spec)
 end
 
 ---@return table A row that only draws a line between two groups
@@ -188,6 +230,7 @@ end
 ---@field block boolean The cursor is in a code block
 ---@field ref boolean The cursor is on a readable file reference
 ---@field refs boolean The message under the cursor mentions file references
+---@field older boolean? Older messages are hidden and some can still be shown
 ---@field conversation boolean The chat is a conversation of its own, not a bot's DM
 ---@field fork "message"|"all"|nil What a fork would copy: up to the message under the cursor, the whole chat, or nothing to fork
 ---@field nav KcrewNavContext
@@ -209,6 +252,7 @@ end
 ---@field copy_message fun()
 ---@field list_refs fun()
 ---@field write fun()
+---@field load_more fun()
 ---@field open_in_app fun()
 ---@field fresh_start fun()
 ---@field fork fun()
@@ -275,6 +319,9 @@ function M.chat_items(ctx, act)
 		add(cursor, "List the file references (quickfix)", nil, act.list_refs, "refs", "Q")
 	end
 	add(conversation, "Write a message", "i", act.write, "write", "w")
+	if ctx.older then
+		add(conversation, "Load older messages", "<CR> on the first line", act.load_more, "prev", "L")
+	end
 	if ctx.fork then
 		add(
 			conversation,

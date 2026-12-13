@@ -9,12 +9,39 @@ local SKIPPED = { [".git"] = true, node_modules = true }
 local GIT = { "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard" }
 local CLASSIFIED = 500
 
+---Longest time (ms) a step of the listing keeps the editor busy before it hands control back.
+local SLICE_MS = 4
+
 ---@type { root: string, list: string[] }?
 local cache = nil
 
+---@class KcrewFilesLoad
+---@field root string
+---@field waiters fun()[]
+
+---@type KcrewFilesLoad?
+local loading = nil
+
+---Calls `step` again, after the events of the editor were handled, until it answers true.
+---@param step fun(): boolean? Does a slice of the work; true when it is over
+local function run_sliced(step)
+	local function slice()
+		if not step() then
+			vim.schedule(slice)
+		end
+	end
+	slice()
+end
+
+---@param started integer `vim.uv.hrtime()` when the slice began
+---@return boolean
+local function slice_over(started)
+	return (vim.uv.hrtime() - started) / 1e6 >= SLICE_MS
+end
+
 ---@param root string
----@return string[]
-local function scan(root)
+---@param done fun(list: string[])
+local function scan(root, done)
 	local found = {}
 	local walk = vim.fs.dir(root, {
 		depth = M.SCAN_DEPTH,
@@ -22,57 +49,121 @@ local function scan(root)
 			return not SKIPPED[vim.fs.basename(dir)]
 		end,
 	})
-	for name, kind in walk do
-		if kind == "file" then
-			table.insert(found, name)
-			if #found >= M.SCAN_LIMIT then
-				break
+	run_sliced(function()
+		local started = vim.uv.hrtime()
+		while not slice_over(started) do
+			local name, kind = walk()
+			if not name then
+				done(found)
+				return true
+			end
+			if kind == "file" then
+				table.insert(found, name)
+				if #found >= M.SCAN_LIMIT then
+					done(found)
+					return true
+				end
 			end
 		end
-	end
-	return found
+	end)
 end
 
----@param root string
----@param result { code: integer, stdout: string? }?
----@return string[]
-local function listing(root, result)
-	if result and result.code == 0 and result.stdout then
-		return vim.split(result.stdout, "\0", { plain = true, trimempty = true })
-	end
-	return scan(root)
+---@param output string NUL separated paths of `git ls-files -z`
+---@param done fun(list: string[])
+local function split_paths(output, done)
+	local list, position = {}, 1
+	run_sliced(function()
+		local started = vim.uv.hrtime()
+		while not slice_over(started) do
+			local stop = output:find("\0", position, true)
+			if not stop then
+				if position <= #output then
+					table.insert(list, output:sub(position))
+				end
+				done(list)
+				return true
+			end
+			if stop > position then
+				table.insert(list, output:sub(position, stop - 1))
+			end
+			position = stop + 1
+		end
+	end)
 end
 
----Reads the project files in the background, so that the first `@` finds them ready.
+---@param current KcrewFilesLoad
+---@param list string[]
+local function finish(current, list)
+	if loading ~= current then
+		return
+	end
+	loading = nil
+	cache = { root = current.root, list = list }
+	for _, waiter in ipairs(current.waiters) do
+		pcall(waiter)
+	end
+end
+
+---@return boolean Whether the files of the working directory are known
+function M.ready()
+	return cache ~= nil and cache.root == vim.fn.getcwd()
+end
+
+---Reads the project files in the background, so that the first `@` finds them ready. Nothing waits for it, and
+---the files already known stay usable meanwhile.
 function M.load()
 	local root = vim.fn.getcwd()
-	local ok = pcall(vim.system, GIT, { cwd = root, text = true }, function(result)
+	if loading and loading.root == root then
+		return
+	end
+	local current = { root = root, waiters = {} }
+	loading = current
+	local function fallback()
+		scan(root, function(list)
+			finish(current, list)
+		end)
+	end
+	local git = vim.list_slice(GIT)
+	git[1] = require("kcrew.exe").path(git[1])
+	local ok = pcall(vim.system, git, { cwd = root, text = true }, function(result)
 		vim.schedule(function()
-			cache = { root = root, list = listing(root, result) }
+			if result.code == 0 and result.stdout then
+				split_paths(result.stdout, function(list)
+					finish(current, list)
+				end)
+			else
+				fallback()
+			end
 		end)
 	end)
 	if not ok then
-		vim.schedule(function()
-			cache = { root = root, list = scan(root) }
-		end)
+		vim.schedule(fallback)
 	end
 end
 
----@return string[] Project files, relative to the working directory
-function M.list()
-	local root = vim.fn.getcwd()
-	if cache and cache.root == root then
-		return cache.list
+---Calls `cb` once the files are known: at once when they already are.
+---@param cb fun()
+function M.when_ready(cb)
+	if M.ready() then
+		return cb()
 	end
-	local ok, result = pcall(function()
-		return vim.system(GIT, { cwd = root, text = true }):wait(2000)
-	end)
-	cache = { root = root, list = listing(root, ok and result or nil) }
-	return cache.list
+	M.load()
+	if loading then
+		table.insert(loading.waiters, cb)
+	end
+end
+
+---@return string[] Project files, relative to the working directory; empty until they are read
+function M.list()
+	if M.ready() then
+		return cache and cache.list or {}
+	end
+	M.load()
+	return {}
 end
 
 function M.reset()
-	cache = nil
+	cache, loading = nil, nil
 end
 
 ---Files that match the typed text fuzzily, those whose own name matches first, never a denied one.

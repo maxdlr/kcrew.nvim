@@ -64,7 +64,9 @@ configures any other AI tool.
         relativenumber = true,
         signs = true,
         keys = {},
+        max_messages = 40,
       },
+      ui = { info = "float" },
       input = {
         window_keys = true,
         image_dir = nil,
@@ -126,9 +128,21 @@ raises.
 `chat.keys`                  Keys for chat actions, by name, mapped in the chat
                              buffers (default `{}`: none). See
                              |kcrew-action-keys|.
+`chat.max_messages`          Messages kept in a chat buffer and in memory
+                             (default `40`; at least 5; `0` keeps everything).
+                             See |kcrew-chat|.
+`ui.info`                    Where the informational views open: `"float"`
+                             (default), one centered floating window shared by
+                             all of them, or `"split"`, the current window as
+                             before. See |kcrew-info|.
+`input.layout`               `"float"` (default): the message box floats over
+                             the bottom of its chat window and the two act as
+                             one block; `"split"`: a separate window under the
+                             chat, as before. See |kcrew-input-float|.
 `input.window_keys`          <C-h> <C-j> <C-k> <C-l> move between windows in the
                              message box, in Insert and Normal mode (default
                              `true`). `false` gives <C-j> back its new line.
+                             In a chat, <C-j> goes to the box when it is open.
 `input.image_dir`            Folder of the images pasted in the message box
                              (default: `kcrew-images` in the OS temp folder).
 `input.image_max_age_hours`  Pasted images older than this are deleted (default
@@ -286,8 +300,14 @@ allow, close a conversation) ask first, with the cursor on Cancel.
 
 A bot's chat is the buffer `kcrew://bot/<slug>`; a conversation is
 `kcrew://chat/<key>`. Both can be reopened with `:edit`, so a session restore
-brings them back. The history is read in pages of `history.page`; scroll to the
-top to load older messages. Each tool call is one line, a pill: `[ title ]  ✓`
+brings them back. Only the last `chat.max_messages` messages are drawn and kept
+in memory (what you sent that the gateway has not listed yet, the answer being
+written and the cards that wait for you are never dropped). When older ones
+exist, the first line says `N older messages hidden`: <CR> on it, "Load older
+messages" in the menu, the action `load_more` or scrolling to the top shows one
+more page of `history.page`, the cursor staying on its message, up to five
+times `chat.max_messages` (500 at most); `go` on that line opens the chat in
+the app, where the rest is. Each tool call is one line, a pill: `[ title ]  ✓`
 (`…` while it runs). Consecutive tool calls are consecutive lines and their
 output is not shown in the chat. <CR> on a pill opens the menu with `Show
 details` (a read-only floating window with the input and the whole output;
@@ -326,6 +346,7 @@ Actions by name, for the menu-averse. Each one is `require("kcrew").actions`
 hyphens) and a key of `chat.keys`. They act on the chat of the current buffer.
 
   approve  always_allow  refuse  answer  dismiss  decline_card  refs_quickfix
+  load_more
 
 >lua
   require("kcrew").setup({
@@ -352,6 +373,26 @@ shows the previous message you sent to this bot (again for older ones), <Down>
 on the last line goes back toward the newest and then to the draft you had
 before. Typing in a recalled message makes it your draft; leaving the box ends
 the browsing. Elsewhere in the text the arrows move the cursor.
+
+                                                          *kcrew-input-float*
+With `input.layout = "float"` (default) the message box is a floating window
+anchored to the bottom of its chat window, as wide as the chat window, with a
+top border (colored by `menu.border_color`) that names the bot. One box per
+chat window. It follows the chat window when it is resized, split, moved to
+another tab or shows another bot, and closes when no window shows its chat any
+more. The last lines of the chat stay visible above it: the room it covers is
+reserved with virtual lines under the last message.
+A float cannot be entered by <C-w>: in the box, <C-k> goes to the chat window;
+<C-h> <C-j> <C-l> move to the window left, below, right of the CHAT window
+(the box stays where it is when there is none). In the chat, <C-j> goes to the
+box when it is open, else it moves to the window below as usual. `i` and `a`
+in the chat still open the box.
+:split, :vsplit, <C-w>s and <C-w>v issued in the box split the chat window,
+and the new window shows the chat; the box stays on the chat window. Files
+opened by Kcrew (`gf` on a reference, the dashboard, `@` references) go to the
+window that already shows the file, in any tab; else to a vertical split on
+the right of the chat window, never in the chat nor in the box.
+With `input.layout = "split"` nothing of this applies.
 
                                                                  *kcrew-files*
 Typing `@` at the start of a line or after a space, then a character, opens a
@@ -458,6 +499,19 @@ this Neovim. A bot's chat is never closed from here.
 
 ================================================================================
 9. INSPECTING A BOT                                            *kcrew-inspect*
+
+                                                                 *kcrew-info*
+The informational views (the dashboard and the facets of a bot, usage,
+lessons, scheduled jobs, an artifact, the details of a tool call or of a work
+item) share one centered floating window: about 80% of the editor, a rounded
+border, the name of the view as title. Opening another view while one is open
+replaces its content. `q` or <Esc> closes it and puts the cursor back in the
+window, at the position and in the mode (Insert too) it was opened from. The
+buffers keep their `kcrew://` names, and `R`, `go`, `gf` and <CR> work inside:
+opening a file closes the float first. `ui.info = "split"` opens them in the
+current window instead, as before. Every menu, picker and prompt of kcrew
+gives the focus back the same way when it closes, unless the action you chose
+moved it on purpose (opening a chat, a file).
 
 `:Kcrew inspect {facet} [bot]`, "Inspect this bot" in the chat menu and
 "Inspect the bot" in the actions of the bots picker open a read-only buffer

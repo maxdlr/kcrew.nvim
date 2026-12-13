@@ -24,6 +24,7 @@ local UNKNOWN_WIDTH = 80
 ---@field last integer 1-based line
 ---@field pending string? The message is local and not confirmed yet (what is happening to it)
 ---@field placeholder boolean? Not a message: the place where the answer of the bot will appear
+---@field hint boolean? Not a message: the line that says older messages are hidden
 
 ---@class KcrewRendered
 ---@field lines string[]
@@ -54,6 +55,8 @@ local UNKNOWN_WIDTH = 80
 ---@field approval KcrewApproval? Tool call waiting for a decision
 ---@field question KcrewQuestionCard? Question waiting for an answer
 ---@field cards table<string, KcrewCard>? Full cards by id, when the gateway listed them
+---@field hidden integer? Older messages that are not shown: a line at the top says so
+---@field can_load boolean? "Load more" can still show some of them
 ---@field placeholder boolean? Reserve the place of the answer the bot is about to write
 ---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
 ---@field now integer? Epoch seconds
@@ -446,10 +449,26 @@ local function push_question(builder, card)
 	push(builder, "  <CR> answer or dismiss · go open in the app", "KcrewNotice")
 end
 
+---@class KcrewTail
+---@field from integer Position of the first message that is built
+---@field lines integer Lines before the separator of that message: they are not built
+
+---@param messages KcrewMessage[]
+---@return string? id Message whose options can be picked: the last answer that is not pending
+function M.active_id(messages)
+	for position = #messages, 1, -1 do
+		if messages[position].role == "assistant" and not messages[position].pending then
+			return messages[position].id
+		end
+	end
+	return nil
+end
+
 ---@param messages KcrewMessage[]
 ---@param opts KcrewRenderOpts
+---@param tail KcrewTail? Builds only the messages from `tail.from`; the lines it returns start after `tail.lines`
 ---@return KcrewRendered
-function M.build(messages, opts)
+function M.build(messages, opts, tail)
 	local now = opts.now or os.time()
 	local builder = {
 		lines = {},
@@ -461,13 +480,23 @@ function M.build(messages, opts)
 		width = opts.width or UNKNOWN_WIDTH,
 	}
 	local index, unknown = {}, 0
-	for position = #messages, 1, -1 do
-		if messages[position].role == "assistant" and not messages[position].pending then
-			builder.active_id = messages[position].id
-			break
+	builder.active_id = M.active_id(messages)
+	if tail then
+		for position = 1, tail.lines do
+			builder.lines[position] = ""
 		end
 	end
-	for position, message in ipairs(messages) do
+	if opts.hidden and opts.hidden > 0 and not tail then
+		local text = opts.can_load and "%d older messages hidden · <CR> load more · go open in the app"
+			or "%d older messages hidden · go open in the app"
+		push(builder, "  " .. string.format(text, opts.hidden), "KcrewNotice")
+		table.insert(index, { id = "older-hidden", role = "notice", first = 1, last = 1, hint = true })
+		if #messages > 0 then
+			push(builder, "")
+		end
+	end
+	for position = tail and tail.from or 1, #messages do
+		local message = messages[position]
 		if position > 1 and not (message.role == "tool" and messages[position - 1].role == "tool") then
 			push(builder, "")
 		end
@@ -506,7 +535,7 @@ function M.build(messages, opts)
 		push_question(builder, opts.question)
 	end
 	return {
-		lines = builder.lines,
+		lines = tail and table.move(builder.lines, tail.lines + 1, #builder.lines, 1, {}) or builder.lines,
 		marks = builder.marks,
 		index = index,
 		unknown = unknown,
@@ -514,6 +543,69 @@ function M.build(messages, opts)
 		options = builder.options,
 		pads = builder.pads,
 	}
+end
+
+---@param list table[]
+---@param limit integer
+---@param key string
+---@return integer Items at the start of `list` whose `key` is at most `limit`: what comes after them belongs to the tail
+local function head_count(list, limit, key)
+	local count = #list
+	while count > 0 and list[count][key] > limit do
+		count = count - 1
+	end
+	return count
+end
+
+---@class KcrewTailInfo
+---@field first integer 1-based first line that is built again
+---@field spans integer
+---@field marks integer
+---@field pads integer
+
+---Builds again the messages from position `from` on and keeps what was built for the ones before. The result
+---is the same as `build` when those messages, and what the lines before them depend on, did not change.
+---@param prev KcrewRendered
+---@param messages KcrewMessage[]
+---@param opts KcrewRenderOpts
+---@param from integer Position of the first message that changed (2 or more)
+---@return KcrewRendered? rendered Nil when `prev` does not tell where the message `from - 1` ends
+---@return KcrewTailInfo? info
+function M.build_tail(prev, messages, opts, from)
+	local shift = (prev.index[1] and prev.index[1].hint) and 1 or 0
+	local before = prev.index[from - 1 + shift]
+	if from < 2 or not before or before.id ~= messages[from - 1].id then
+		return nil, nil
+	end
+	local last = before.last
+	local built = M.build(messages, opts, { from = from, lines = last })
+	local info = {
+		first = last + 1,
+		spans = from - 1 + shift,
+		marks = head_count(prev.marks, last, "lnum"),
+		pads = head_count(prev.pads, last, "lnum"),
+	}
+	local lines = table.move(prev.lines, 1, last, 1, {})
+	table.move(built.lines, 1, #built.lines, last + 1, lines)
+	local unknown = built.unknown
+	for position = 1, from - 1 do
+		if messages[position].role == "unknown" then
+			unknown = unknown + 1
+		end
+	end
+	local function joined(head, tail_items)
+		return table.move(tail_items, 1, #tail_items, #head + 1, head)
+	end
+	return {
+		lines = lines,
+		marks = joined(table.move(prev.marks, 1, info.marks, 1, {}), built.marks),
+		index = joined(table.move(prev.index, 1, info.spans, 1, {}), built.index),
+		unknown = unknown,
+		markdown = joined(table.move(prev.markdown, 1, head_count(prev.markdown, last, "first"), 1, {}), built.markdown),
+		options = joined(table.move(prev.options, 1, head_count(prev.options, last, "first"), 1, {}), built.options),
+		pads = joined(table.move(prev.pads, 1, info.pads, 1, {}), built.pads),
+	},
+		info
 end
 
 ---@param index KcrewSpan[]

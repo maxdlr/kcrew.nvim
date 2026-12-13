@@ -4,7 +4,7 @@
 local M = {}
 
 ---@type string[]
-M.NAMES = { "approve", "always_allow", "refuse", "answer", "dismiss", "decline_card", "refs_quickfix" }
+M.NAMES = { "approve", "always_allow", "refuse", "answer", "dismiss", "decline_card", "refs_quickfix", "load_more" }
 
 for _, name in ipairs(M.NAMES) do
 	M[name] = function()

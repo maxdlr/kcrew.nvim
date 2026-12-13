@@ -1,0 +1,394 @@
+local helpers = require("tests.helpers")
+local support = require("tests.support")
+
+describe("kcrew.ui.input floating over its chat window", function()
+	local ui, input, float, chats, keys, notified, restore
+
+	---@param slug string
+	---@return integer chat window
+	local function open_chat(slug)
+		ui.open(slug)
+		local win = vim.api.nvim_get_current_win()
+		local buf = vim.api.nvim_get_current_buf()
+		support.wait(function()
+			return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] ~= "Loading…"
+		end)
+		return win
+	end
+
+	---@param chat_win integer
+	---@return integer box floating window of the chat
+	local function open_box(chat_win)
+		input.open("mate")
+		vim.cmd.stopinsert()
+		local box = float.of_chat(chat_win)
+		assert.is_truthy(box)
+		return box --[[@as integer]]
+	end
+
+	---@param keys_ string
+	local function press(keys_)
+		vim.api.nvim_feedkeys(vim.keycode(keys_), "mx", false)
+	end
+
+	---@param box integer
+	---@return integer Lines of virtual padding under the last line of the chat buffer
+	local function padding(box)
+		local buf = vim.api.nvim_win_get_buf(vim.w[box].kcrew_chat_win)
+		local marks = vim.api.nvim_buf_get_extmarks(buf, float.PAD, 0, -1, { details = true })
+		return marks[1] and #marks[1][4].virt_lines or 0
+	end
+
+	before_each(function()
+		helpers.unload({ "kcrew" })
+		vim.g.loaded_kcrew = nil
+		pcall(vim.api.nvim_del_user_command, "Kcrew")
+		vim.cmd("runtime plugin/kcrew.lua")
+		require("kcrew.config").reset()
+		ui = require("kcrew.ui.chat")
+		input = require("kcrew.ui.input")
+		float = require("kcrew.ui.input.float")
+		keys = require("kcrew.ui.keys")
+		chats = require("kcrew.core.chats")
+		chats.reset()
+		ui.reset()
+		input.reset()
+		require("kcrew.core.connection").state = function()
+			return "online"
+		end
+		require("kcrew.core.bots").list = function()
+			return {
+				{ slug = "mate", display = "Mate", slot_key = "slot-mate", state = "idle" },
+				{ slug = "zed", display = "Zed", slot_key = "slot-zed", state = "idle" },
+			}
+		end
+		local messages = {}
+		for number = 1, 60 do
+			table.insert(messages, { id = "m" .. number, role = "user", raw_role = "user", text = "hello " .. number })
+		end
+		require("kcrew.api.chat").history = function(_, _, cb)
+			cb({
+				messages = messages,
+				skipped = 0,
+				total = #messages,
+				has_more = false,
+				next_before = 0,
+				running = false,
+				etag = '"e1"',
+			}, nil, false)
+		end
+		chats.send = function(_, _, cb)
+			cb(true)
+		end
+		notified, restore = helpers.capture_notifications()
+		vim.cmd("silent! %bwipeout!")
+		vim.cmd("silent! tabonly")
+		vim.cmd("silent! only")
+	end)
+
+	after_each(function()
+		restore()
+		vim.cmd("silent! tabonly")
+		vim.cmd("silent! %bwipeout!")
+	end)
+
+	it("is the default layout", function()
+		assert.are.equal("float", require("kcrew.config").get().input.layout)
+	end)
+
+	it("is a float relative to the chat window, at its bottom and its whole width", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		local config = vim.api.nvim_win_get_config(box)
+		assert.are.equal("win", config.relative)
+		assert.are.equal(chat_win, config.win)
+		assert.are.equal(vim.api.nvim_win_get_width(chat_win), vim.api.nvim_win_get_width(box))
+		assert.are.equal(input.HEIGHT, vim.api.nvim_win_get_height(box))
+		local last_row = vim.api.nvim_win_get_position(chat_win)[1] + vim.api.nvim_win_get_height(chat_win)
+		assert.are.equal(last_row, vim.api.nvim_win_get_position(box)[1] + 1 + input.HEIGHT)
+		assert.are.equal(chat_win, vim.w[box].kcrew_chat_win)
+		assert.are.equal(box, vim.b[vim.api.nvim_win_get_buf(chat_win)].kcrew_input.win)
+		assert.are.equal("kcrewinput", vim.bo[vim.api.nvim_win_get_buf(box)].filetype)
+	end)
+
+	it("names the bot in its border", function()
+		local box = open_box(open_chat("mate"))
+		local title = vim.api.nvim_win_get_config(box).title
+		assert.is_truthy(vim.inspect(title):find("Message to Mate", 1, true))
+	end)
+
+	it("opens one box per chat window", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		input.open("mate")
+		vim.cmd.stopinsert()
+		assert.are.equal(box, vim.api.nvim_get_current_win())
+		local count = 0
+		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			if float.is_float(win) then
+				count = count + 1
+			end
+		end
+		assert.are.equal(1, count)
+	end)
+
+	it("follows its chat window when the window is resized", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		vim.api.nvim_set_current_win(chat_win)
+		vim.cmd("rightbelow vsplit")
+		vim.api.nvim_set_current_win(chat_win)
+		vim.cmd("belowright new")
+		vim.api.nvim_set_current_win(chat_win)
+		vim.api.nvim_win_set_width(chat_win, 30)
+		vim.api.nvim_win_set_height(chat_win, 14)
+		vim.api.nvim_exec_autocmds("WinResized", {})
+		assert.are.equal(30, vim.api.nvim_win_get_width(box))
+		local last_row = vim.api.nvim_win_get_position(chat_win)[1] + vim.api.nvim_win_get_height(chat_win)
+		assert.are.equal(last_row, vim.api.nvim_win_get_position(box)[1] + 1 + vim.api.nvim_win_get_height(box))
+	end)
+
+	it("reserves virtual lines under the chat as high as the box and its border", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		assert.are.equal(vim.api.nvim_win_get_height(box) + 1, padding(box))
+		local buf = vim.api.nvim_win_get_buf(box)
+		local lines = {}
+		for number = 1, 12 do
+			lines[number] = "line " .. number
+		end
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+		vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+		assert.are.equal(12, vim.api.nvim_win_get_height(box))
+		assert.are.equal(13, padding(box))
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+		vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+		assert.are.equal(input.HEIGHT + 1, padding(box))
+	end)
+
+	it("keeps the padding when the chat is drawn again, and drops it when the box closes", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		ui.render(vim.api.nvim_win_get_buf(chat_win))
+		assert.are.equal(input.HEIGHT + 1, padding(box))
+		vim.api.nvim_set_current_win(box)
+		vim.cmd("normal q")
+		assert.is_false(vim.api.nvim_win_is_valid(box))
+		input.sync()
+		local marks = vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(chat_win), float.PAD, 0, -1, {})
+		assert.are.same({}, marks)
+	end)
+
+	it("keeps the last message above the box", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		vim.api.nvim_set_current_win(chat_win)
+		vim.cmd("normal! gg")
+		ui.scroll_to_bottom("mate")
+		vim.cmd("redraw")
+		local buf = vim.api.nvim_win_get_buf(chat_win)
+		local last = vim.api.nvim_buf_line_count(buf)
+		local row = vim.fn.screenpos(chat_win, last, 1).row
+		local border = vim.api.nvim_win_get_position(box)[1]
+		assert.is_true(row <= border, "last line on screen row " .. row .. ", the box starts at " .. border)
+	end)
+
+	it("moves to another window of the same chat when its chat window closes", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		vim.cmd("vsplit")
+		local other = vim.api.nvim_get_current_win()
+		vim.api.nvim_win_close(chat_win, true)
+		support.wait(function()
+			return vim.api.nvim_win_get_config(box).win == other
+		end)
+		assert.are.equal(other, vim.w[box].kcrew_chat_win)
+	end)
+
+	it("closes with its chat window, and when the chat window shows something else", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		vim.cmd("belowright new")
+		vim.api.nvim_win_close(chat_win, true)
+		support.wait(function()
+			return not vim.api.nvim_win_is_valid(box)
+		end)
+		local second = open_chat("mate")
+		local other = open_box(second)
+		vim.api.nvim_win_set_buf(second, vim.api.nvim_create_buf(false, true))
+		support.wait(function()
+			return not vim.api.nvim_win_is_valid(other)
+		end)
+	end)
+
+	it("follows the chat window to another bot", function()
+		local chat_win = open_chat("mate")
+		local box = open_box(chat_win)
+		vim.api.nvim_set_current_win(chat_win)
+		ui.open("zed")
+		support.wait(function()
+			return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(box)):find("bot/zed/input", 1, true) ~= nil
+		end)
+		assert.are.equal("zed", input.identity(vim.api.nvim_win_get_buf(box)).key)
+		assert.is_truthy(vim.inspect(vim.api.nvim_win_get_config(box).title):find("Zed", 1, true))
+		assert.are.equal(chat_win, vim.w[box].kcrew_chat_win)
+	end)
+
+	describe("moving", function()
+		it("<C-k> in the box goes to the chat, in both modes", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			press("<C-k>")
+			assert.are.equal(chat_win, vim.api.nvim_get_current_win())
+			vim.api.nvim_set_current_win(box)
+			vim.cmd.startinsert()
+			press("<C-k>")
+			assert.are.equal(chat_win, vim.api.nvim_get_current_win())
+			assert.are.equal("n", vim.api.nvim_get_mode().mode)
+		end)
+
+		it("<C-j> in the chat goes to the box when it is open, else to the window below", function()
+			local chat_win = open_chat("mate")
+			vim.cmd("belowright new")
+			local below = vim.api.nvim_get_current_win()
+			vim.api.nvim_set_current_win(chat_win)
+			press("<C-j>")
+			assert.are.equal(below, vim.api.nvim_get_current_win())
+			vim.api.nvim_set_current_win(chat_win)
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(chat_win)
+			press("<C-j>")
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+		end)
+
+		it("<C-h> <C-l> <C-j> in the box move from the chat window", function()
+			local chat_win = open_chat("mate")
+			vim.cmd("rightbelow vsplit")
+			local right = vim.api.nvim_get_current_win()
+			vim.api.nvim_set_current_win(chat_win)
+			vim.cmd("leftabove vsplit")
+			local left = vim.api.nvim_get_current_win()
+			vim.api.nvim_set_current_win(chat_win)
+			vim.cmd("belowright split")
+			local below = vim.api.nvim_get_current_win()
+			vim.api.nvim_set_current_win(chat_win)
+			local box = open_box(chat_win)
+			for key, target in pairs({ h = left, l = right, j = below }) do
+				vim.api.nvim_set_current_win(box)
+				press("<C-" .. key .. ">")
+				assert.are.equal(target, vim.api.nvim_get_current_win(), key)
+			end
+		end)
+
+		it("stays in the box when there is no window in that direction", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			press("<C-l>")
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+		end)
+	end)
+
+	describe("splitting", function()
+		it("splits the chat window when :vsplit is run from the box, and the box stays on the chat", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local before = vim.api.nvim_win_get_width(chat_win)
+			vim.api.nvim_set_current_win(box)
+			vim.cmd.vsplit()
+			local created = vim.api.nvim_get_current_win()
+			assert.are_not.equal(box, created)
+			assert.are.equal(vim.api.nvim_win_get_buf(chat_win), vim.api.nvim_win_get_buf(created))
+			assert.is_true(vim.api.nvim_win_get_width(chat_win) < before)
+			assert.are.equal(chat_win, vim.api.nvim_win_get_config(box).win)
+			vim.api.nvim_exec_autocmds("WinResized", {})
+			assert.are.equal(vim.api.nvim_win_get_width(chat_win), vim.api.nvim_win_get_width(box))
+		end)
+
+		it("splits the chat window even when the box was entered from another window", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(chat_win)
+			vim.cmd("vsplit")
+			local other = vim.api.nvim_get_current_win()
+			vim.cmd("enew")
+			local other_width = vim.api.nvim_win_get_width(other)
+			vim.api.nvim_set_current_win(box)
+			vim.cmd.split()
+			local created = vim.api.nvim_get_current_win()
+			assert.are.equal(vim.api.nvim_win_get_buf(chat_win), vim.api.nvim_win_get_buf(created))
+			assert.are.equal(other_width, vim.api.nvim_win_get_width(other))
+			assert.is_true(vim.api.nvim_win_get_height(created) < vim.o.lines)
+			assert.are.equal(vim.api.nvim_win_get_position(chat_win)[2], vim.api.nvim_win_get_position(created)[2])
+		end)
+	end)
+
+	describe("opening a file", function()
+		local path
+
+		before_each(function()
+			path = vim.fn.tempname() .. ".txt"
+			vim.fn.writefile({ "one", "two", "three" }, path)
+		end)
+
+		after_each(function()
+			vim.fn.delete(path)
+		end)
+
+		it("opens a vertical split to the right of the chat window, from the box", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local chat_buf = vim.api.nvim_win_get_buf(chat_win)
+			vim.api.nvim_set_current_win(box)
+			keys.open_file(path, 2)
+			local file_win = vim.api.nvim_get_current_win()
+			assert.are.equal(path, vim.api.nvim_buf_get_name(0))
+			assert.are.equal(2, vim.api.nvim_win_get_cursor(file_win)[1])
+			assert.is_true(vim.api.nvim_win_get_position(file_win)[2] > vim.api.nvim_win_get_position(chat_win)[2])
+			assert.are.equal(chat_buf, vim.api.nvim_win_get_buf(chat_win))
+			assert.are.equal("kcrewinput", vim.bo[vim.api.nvim_win_get_buf(box)].filetype)
+			assert.are.equal(chat_win, vim.api.nvim_win_get_config(box).win)
+		end)
+
+		it("opens it beside the chat from the chat window too", function()
+			local chat_win = open_chat("mate")
+			keys.open_file(path)
+			assert.are.equal(path, vim.api.nvim_buf_get_name(0))
+			assert.are_not.equal(chat_win, vim.api.nvim_get_current_win())
+			assert.is_truthy(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(chat_win)):find("kcrew://", 1, true))
+		end)
+
+		it("goes to the window that already shows it, in another tab", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local chat_tab = vim.api.nvim_get_current_tabpage()
+			vim.cmd.tabnew(vim.fn.fnameescape(path))
+			local file_win = vim.api.nvim_get_current_win()
+			local file_tab = vim.api.nvim_get_current_tabpage()
+			vim.api.nvim_set_current_tabpage(chat_tab)
+			vim.api.nvim_set_current_win(box)
+			local windows = #vim.api.nvim_tabpage_list_wins(chat_tab)
+			keys.open_file(path, 3)
+			assert.are.equal(file_win, vim.api.nvim_get_current_win())
+			assert.are.equal(file_tab, vim.api.nvim_get_current_tabpage())
+			assert.are.equal(3, vim.api.nvim_win_get_cursor(file_win)[1])
+			assert.are.equal(windows, #vim.api.nvim_tabpage_list_wins(chat_tab))
+		end)
+	end)
+
+	describe("with input.layout = split", function()
+		it("keeps the box as a split under the chat", function()
+			require("kcrew.config").setup({ input = { layout = "split" } })
+			local chat_win = open_chat("mate")
+			input.open("mate")
+			vim.cmd.stopinsert()
+			local box = vim.api.nvim_get_current_win()
+			assert.is_false(float.is_float(box))
+			assert.are.equal("", vim.api.nvim_win_get_config(box).relative)
+			assert.is_nil(float.of_chat(chat_win))
+			assert.are.equal(0, padding(box))
+			assert.is_truthy(vim.wo[box].winbar:find("Message to Mate", 1, true))
+		end)
+	end)
+end)

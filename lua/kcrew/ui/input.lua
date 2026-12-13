@@ -1,5 +1,6 @@
 local chats = require("kcrew.core.chats")
 local files = require("kcrew.ui.files")
+local float = require("kcrew.ui.input.float")
 local images = require("kcrew.core.images")
 local notify = require("kcrew.notify").notify
 local refs = require("kcrew.ui.refs")
@@ -70,14 +71,29 @@ local function max_height()
 	return math.max(M.HEIGHT, math.min(wanted, math.floor(vim.o.lines * 0.6)))
 end
 
----Sizes every window that shows the box to its text, between the normal height and `input.max_height`. Only the box
----is resized: the chat above gives or takes the room.
+---@return boolean Whether the box floats over its chat window (`input.layout`)
+local function floats()
+	return require("kcrew.config").get().input.layout == "float"
+end
+
+---Sizes every window that shows the box to its text, between the normal height and `input.max_height`. A split box
+---takes or gives room to the chat above; a floating box covers the bottom of its chat window, which keeps the room.
 ---@param buf integer
 function M.fit(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		local box = float.is_float(win)
+		if box then
+			float.place(win, vim.api.nvim_win_get_height(win))
+		end
 		local text = vim.api.nvim_win_text_height(win, {}).all
 		local height = math.max(M.HEIGHT, math.min(text, max_height()))
-		if height ~= vim.api.nvim_win_get_height(win) then
+		if box then
+			float.place(win, height)
+			local chat_win = vim.w[win].kcrew_chat_win
+			if chat_win and vim.api.nvim_win_is_valid(chat_win) then
+				float.pad(vim.api.nvim_win_get_buf(chat_win))
+			end
+		elseif height ~= vim.api.nvim_win_get_height(win) then
 			vim.api.nvim_win_set_height(win, height)
 		end
 	end
@@ -166,16 +182,61 @@ end
 ---@type table<string, string>
 local DIRECTIONS = { h = "left", j = "down", k = "up", l = "right" }
 
----Leaves insert mode (the neighbour may be a read-only chat), then moves like `<C-w>` does, through smart-splits when installed.
 ---@param key "h"|"j"|"k"|"l"
-local function move(key)
-	vim.cmd.stopinsert()
+local function wincmd(key)
 	local ok, splits = pcall(require, "smart-splits")
 	local go = ok and type(splits) == "table" and splits["move_cursor_" .. DIRECTIONS[key]]
 	if go then
 		return go()
 	end
 	vim.cmd.wincmd(key)
+end
+
+---Leaves insert mode (the neighbour may be a read-only chat), then moves like `<C-w>` does, through smart-splits
+---when installed. A floating box is part of its chat window: `<C-k>` goes to the chat, the other keys move from it.
+---@param key "h"|"j"|"k"|"l"
+local function move(key)
+	vim.cmd.stopinsert()
+	local box = vim.api.nvim_get_current_win()
+	local chat_win = float.is_float(box) and vim.w[box].kcrew_chat_win
+	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
+		return wincmd(key)
+	end
+	vim.api.nvim_set_current_win(chat_win)
+	if key ~= "k" then
+		wincmd(key)
+		if vim.api.nvim_get_current_win() == chat_win and vim.api.nvim_win_is_valid(box) then
+			vim.api.nvim_set_current_win(box)
+		end
+	end
+end
+
+---Runs what a Normal-mode key does outside Kcrew buffers (a global mapping, else the native key).
+---@param lhs string
+---@param native fun()
+local function global_key(lhs, native)
+	for _, global in ipairs(vim.api.nvim_get_keymap("n")) do
+		if global.lhs:lower() == lhs:lower() then
+			if global.callback then
+				return global.callback()
+			end
+			if global.rhs and global.rhs ~= "" then
+				return vim.api.nvim_feedkeys(vim.keycode(global.rhs), global.noremap == 1 and "n" or "m", false)
+			end
+		end
+	end
+	native()
+end
+
+---`<C-j>` in a chat window: the box under it when it is open, else the usual move to the window below.
+function M.down_from_chat()
+	local box = float.of_chat(vim.api.nvim_get_current_win())
+	if box then
+		return vim.api.nvim_set_current_win(box)
+	end
+	global_key("<C-j>", function()
+		wincmd("j")
+	end)
 end
 
 ---@param buf integer
@@ -297,18 +358,7 @@ end
 
 ---Runs what `<Esc>` does in Normal mode outside the box (a mapping such as `:nohlsearch`).
 local function plain_escape()
-	local map = {}
-	for _, global in ipairs(vim.api.nvim_get_keymap("n")) do
-		if global.lhs:lower() == "<esc>" then
-			map = global
-		end
-	end
-	if map.callback then
-		return map.callback()
-	end
-	if map.rhs and map.rhs ~= "" then
-		vim.api.nvim_feedkeys(vim.keycode(map.rhs), map.noremap == 1 and "n" or "m", false)
-	end
+	global_key("<Esc>", function() end)
 end
 
 ---@param buf integer
@@ -396,6 +446,12 @@ local function keymaps(buf)
 		end)
 	end, "newer message (on the last line)")
 	map("n", "q", function()
+		local win = vim.api.nvim_get_current_win()
+		local chat_win = float.is_float(win) and vim.w[win].kcrew_chat_win
+		if chat_win and vim.api.nvim_win_is_valid(chat_win) then
+			vim.api.nvim_set_current_win(chat_win)
+			return vim.api.nvim_win_close(win, true)
+		end
 		if #vim.api.nvim_tabpage_list_wins(0) > 1 then
 			vim.cmd.close()
 		end
@@ -425,7 +481,11 @@ function M.complete(findstart, base)
 	return files.items((base:gsub("^@", "")))
 end
 
----Opens the file menu while an `@` and the first characters of a path are typed.
+---@type table<integer, boolean> Boxes that wait for the list of files to open their menu
+local waiting_files = {}
+
+---Opens the file menu while an `@` and the first characters of a path are typed. While the files are being read
+---the menu opens when they arrive, if the same path is still being typed.
 ---@param buf integer
 local function auto_complete(buf)
 	if vim.api.nvim_get_current_buf() ~= buf then
@@ -436,8 +496,19 @@ local function auto_complete(buf)
 	if not start or not query or query == "" then
 		return
 	end
-	local items = files.items(query)
-	vim.fn.complete(start + 1, items)
+	if not files.ready() then
+		if not waiting_files[buf] then
+			waiting_files[buf] = true
+			files.when_ready(function()
+				waiting_files[buf] = nil
+				if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
+					auto_complete(buf)
+				end
+			end)
+		end
+		return
+	end
+	vim.fn.complete(start + 1, files.items(query))
 end
 
 ---@param slug string
@@ -516,6 +587,9 @@ end
 ---@param win integer
 ---@param slug string
 local function decorate(win, slug)
+	if float.is_float(win) then
+		return float.title(win, require("kcrew.ui.chat").title(slug))
+	end
 	local title = require("kcrew.ui.chat").title(slug):gsub("%%", "%%%%")
 	require("kcrew.ui.window").apply(win, { winbar = "%#KcrewHeader# Message to " .. title })
 end
@@ -555,7 +629,9 @@ function M.sync()
 				and require("kcrew.ui.chat").identity(vim.api.nvim_win_get_buf(chat_win))
 			if not shown then
 				chat_win = window_of_chat(id.key, tab)
-				if not chat_win and #vim.api.nvim_tabpage_list_wins(tab) == 1 then
+				if not chat_win and float.is_float(win) then
+					pcall(vim.api.nvim_win_close, win, true)
+				elseif not chat_win and #vim.api.nvim_tabpage_list_wins(tab) == 1 then
 					require("kcrew.ui.window").restore(win)
 					vim.api.nvim_win_call(win, function()
 						require("kcrew.ui.chat").open(id.key)
@@ -574,8 +650,14 @@ function M.sync()
 			else
 				link(win, chat_win)
 			end
+			if float.is_float(win) then
+				M.fit(vim.api.nvim_win_get_buf(win))
+			end
 		end
 	end
+	require("kcrew.ui.chat").each_window(function(_, win)
+		float.pad(vim.api.nvim_win_get_buf(win))
+	end)
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		local ok, pair = pcall(vim.api.nvim_buf_get_var, buf, "kcrew_input")
 		if ok and not (vim.api.nvim_win_is_valid(pair.win) and vim.api.nvim_win_get_buf(pair.win) == pair.buf) then
@@ -594,7 +676,7 @@ function M.release(slug)
 	buffers[slug] = nil
 end
 
-vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+vim.api.nvim_create_autocmd({ "WinResized", "WinScrolled", "VimResized", "WinNew", "TabEnter" }, {
 	group = vim.api.nvim_create_augroup("kcrew_input_fit", { clear = true }),
 	callback = function()
 		for _, win in ipairs(vim.api.nvim_list_wins()) do
@@ -638,9 +720,16 @@ function M.open(slug, opts)
 		refresh(buf)
 	end
 	local win
-	for _, found in ipairs(vim.fn.win_findbuf(buf)) do
-		if vim.api.nvim_win_get_tabpage(found) == vim.api.nvim_get_current_tabpage() then
-			win = found
+	if floats() then
+		win = float.of_chat(chat_win)
+		if not win then
+			win = float.open(chat_win, buf)
+		end
+	else
+		for _, found in ipairs(vim.fn.win_findbuf(buf)) do
+			if vim.api.nvim_win_get_tabpage(found) == vim.api.nvim_get_current_tabpage() then
+				win = found
+			end
 		end
 	end
 	if win then

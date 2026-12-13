@@ -2,7 +2,7 @@ local errors = require("kcrew.gateway.errors")
 
 local M = {}
 
-M.system = vim.system
+M.system = require("kcrew.exe").spawn
 
 M.CONNECT_TIMEOUT_S = 2
 M.DEFAULT_TIMEOUT_S = 10

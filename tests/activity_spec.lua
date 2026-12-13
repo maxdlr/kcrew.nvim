@@ -199,8 +199,9 @@ describe("loading states", function()
 			local buf = vim.api.nvim_get_current_buf()
 			chat_api.send = function() end
 			chats.send("mate", "hello feed", function() end)
-			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
-			assert.is_truthy(text:find("hello feed", 1, true))
+			support.wait(function()
+				return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find("hello feed", 1, true)
+			end)
 			activity.paint()
 			local found = false
 			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, activity.INLINE_NAMESPACE, 0, -1, { details = true })) do

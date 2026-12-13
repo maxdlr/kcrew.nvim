@@ -33,6 +33,9 @@ local ACTIONS = {
 	refs_quickfix = function(buf)
 		references_to_quickfix(buf)
 	end,
+	load_more = function(buf)
+		require("kcrew.ui.chat").load_more(buf)
+	end,
 }
 
 ---@type table<string, boolean>
@@ -115,6 +118,10 @@ function M.attach(buf)
 		end,
 		act = function()
 			local view = view_of(buf)
+			local span = actions_of.message_at(buf)
+			if span and span.hint then
+				return require("kcrew.ui.chat").load_more(buf)
+			end
 			local entry = view and options_at(buf, vim.fn.line("."))
 			if view and entry then
 				return options_menu(view.slug, entry)
@@ -141,6 +148,11 @@ function M.attach(buf)
 				require("kcrew.ui.input").open(view.slug)
 			end
 		end, "write a message")
+	end
+	if require("kcrew.config").get().input.window_keys then
+		map("<C-j>", function()
+			require("kcrew.ui.input").down_from_chat()
+		end, "the message box under the chat, else the window below")
 	end
 	map("<C-c>", function()
 		local view = view_of(buf)

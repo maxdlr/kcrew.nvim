@@ -19,6 +19,8 @@ local M = {}
 ---@field ids table<string, boolean>
 ---@field total integer
 ---@field has_more boolean Older messages exist beyond the oldest loaded one
+---@field extra integer Messages shown beyond `chat.max_messages`, added one page at a time by "load more"
+---@field trimmed boolean Messages were dropped from memory: `next_before` no longer follows the oldest one kept
 ---@field next_before integer Cursor for the next older page
 ---@field running boolean
 ---@field etag string? Validator of the newest page
@@ -54,6 +56,85 @@ local MAX_FAILURES = 3
 ---@type table<KcrewReceiptKind, string>
 local RECEIPTS = { started = "sent", queued = "queued", steered = "injected", accepted = "sent" }
 
+local MAX_FETCH = 500
+
+---@return integer? cap Most messages a chat shows once "load more" was used; nil without a limit
+function M.cap()
+	local max = config.get().chat.max_messages
+	if max == 0 then
+		return nil
+	end
+	return math.max(max, math.min(MAX_FETCH, max * 5))
+end
+
+---@param chat KcrewChat
+---@return integer? limit Messages the chat keeps (buffer and memory); nil without a limit
+function M.limit(chat)
+	local max = config.get().chat.max_messages
+	if max == 0 then
+		return nil
+	end
+	return math.min(max + chat.extra, M.cap())
+end
+
+---@param chat KcrewChat
+---@return integer Messages asked of the gateway for the newest page
+local function fetch_limit(chat)
+	local limit = M.limit(chat)
+	return limit and math.min(limit, MAX_FETCH) or config.get().history.page
+end
+
+---@param chat KcrewChat
+---@return integer Messages older than the oldest one kept
+function M.hidden(chat)
+	if not chat.has_more then
+		return 0
+	end
+	return math.max(chat.total - #chat.messages, 1)
+end
+
+---@param chat KcrewChat
+---@return boolean Whether "load more" can still show older messages
+function M.can_load_more(chat)
+	local limit, cap = M.limit(chat), M.cap()
+	return chat.has_more and (limit == nil or cap == nil or limit < cap)
+end
+
+---@param message KcrewMessage
+---@return boolean A card that still waits for a decision: it stays in memory
+local function pending_card(message)
+	if message.role ~= "card" or not message.card then
+		return false
+	end
+	local card = require("kcrew.core.cards").get(message.card.id)
+	return card ~= nil and card.status == "pending"
+end
+
+---Drops the oldest messages beyond the limit. The streamed partial answer and the cards that wait for a
+---decision stay; what the user sent and the gateway has not listed yet is not in `messages`.
+---@param chat KcrewChat
+function M.trim(chat)
+	local limit = M.limit(chat)
+	if not limit or #chat.messages <= limit then
+		return
+	end
+	local drop = #chat.messages - limit
+	local kept, dropped = {}, 0
+	for _, message in ipairs(chat.messages) do
+		if dropped < drop and not message.streaming and not pending_card(message) then
+			dropped = dropped + 1
+			chat.ids[message.id] = nil
+		else
+			table.insert(kept, message)
+		end
+	end
+	if dropped > 0 then
+		chat.messages = kept
+		chat.trimmed = true
+		chat.has_more = true
+	end
+end
+
 ---@param slug string
 ---@return KcrewChat
 function M.get(slug)
@@ -64,6 +145,8 @@ function M.get(slug)
 			ids = {},
 			total = 0,
 			has_more = false,
+			extra = 0,
+			trimmed = false,
 			next_before = 0,
 			running = false,
 			loaded = false,
@@ -563,7 +646,9 @@ local function merge_newest(chat, page)
 	if not keeps_older then
 		chat.has_more = page.has_more
 		chat.next_before = page.next_before
+		chat.trimmed = false
 	end
+	M.trim(chat)
 end
 
 ---@param cb fun(ok: boolean, message: string?)
@@ -614,7 +699,7 @@ function M.refresh(slug, cb)
 				return cb(nil, message)
 			end
 			chat_api.history(slot_key, {
-				limit = config.get().history.page,
+				limit = fetch_limit(chat),
 				etag = chat.loaded and chat.etag or nil,
 			}, function(page, err, not_modified)
 				if err then
@@ -644,12 +729,59 @@ function M.refresh(slug, cb)
 	end)
 end
 
+---Replaces the messages by a newest page that is bigger than what is kept: the gateway cursor of the older ones
+---is not trusted once messages were dropped.
+---@param chat KcrewChat
+---@param cb fun(chat: KcrewChat?, message: string?, added: integer?)
+local function reload_newest(chat, cb)
+	chat_api.history(chat.slot_key, { limit = fetch_limit(chat) }, function(page, err)
+		if err or not page then
+			return cb(nil, err and err.message or "the older messages are unavailable")
+		end
+		local before = #chat.messages
+		local ids = index(page.messages)
+		local list = {}
+		for _, message in ipairs(chat.messages) do
+			if pending_card(message) and not ids[message.id] then
+				table.insert(list, message)
+			end
+		end
+		for _, message in ipairs(page.messages) do
+			if chat.foreign[message.id] then
+				message.via = "another client"
+			end
+			table.insert(list, message)
+		end
+		chat.messages = list
+		chat.ids = index(list)
+		chat.total = page.total
+		chat.has_more = page.has_more
+		chat.next_before = page.next_before
+		chat.etag = nil
+		chat.trimmed = false
+		bus.emit("chat:updated", chat.slug)
+		cb(chat, nil, math.max(#list - before, 0))
+	end)
+end
+
+---Shows one more page of older messages, up to the cap of `chat.max_messages`.
 ---@param slug string
 ---@param cb fun(chat: KcrewChat?, message: string?, added: integer?)
 function M.load_older(slug, cb)
 	local chat = M.get(slug)
 	if not chat.slot_key or not chat.has_more then
 		return cb(chat, nil, 0)
+	end
+	local limit, cap = M.limit(chat), M.cap()
+	if limit and cap then
+		if limit >= cap then
+			return cb(chat, nil, 0)
+		end
+		chat.extra = math.min(cap, limit + config.get().history.page) - config.get().chat.max_messages
+		chat.etag = nil
+		if chat.trimmed then
+			return reload_newest(chat, cb)
+		end
 	end
 	chat_api.history(chat.slot_key, {
 		limit = config.get().history.page,
@@ -670,6 +802,7 @@ function M.load_older(slug, cb)
 		chat.messages = fresh
 		chat.has_more = page.has_more
 		chat.next_before = page.next_before
+		M.trim(chat)
 		bus.emit("chat:updated", slug)
 		cb(chat, nil, added)
 	end)
@@ -779,6 +912,8 @@ function M.fresh_start(slug, cb)
 		end
 		chat.etag = nil
 		chat.loaded = false
+		chat.extra = 0
+		chat.trimmed = false
 		M.refresh(slug, function(_, message)
 			cb(true, message)
 		end)

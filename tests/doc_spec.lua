@@ -32,6 +32,8 @@ describe("doc/kcrew.txt", function()
 			"gateway.port",
 			"default_bot",
 			"history.page",
+			"chat.max_messages",
+			"ui.info",
 			"approval.confirm",
 			"send.deny",
 			"send.templates",

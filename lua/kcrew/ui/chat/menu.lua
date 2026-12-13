@@ -35,7 +35,8 @@ local function fork_scope(message, chat)
 end
 
 ---@param buf integer
-function M.open(buf)
+---@param origin KcrewFocus? Where the focus goes back to when the menu closes (the message box, when it opened the menu)
+function M.open(buf, origin)
 	local view = view_of(buf)
 	if not view then
 		return
@@ -65,6 +66,7 @@ function M.open(buf)
 		block = block ~= nil,
 		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
 		refs = has_references(lines, span),
+		older = chats.can_load_more(chat),
 		tool = message ~= nil and message.role == "tool" and message.tool ~= nil,
 		card = pending_card(message) ~= nil,
 		options = reply_options and (reply_options.active and "active" or "old") or nil,
@@ -116,6 +118,9 @@ function M.open(buf)
 		write = function()
 			require("kcrew.ui.input").open(slug)
 		end,
+		load_more = function()
+			require("kcrew.ui.chat").load_more(buf)
+		end,
 		open_in_app = function()
 			open_in_app(buf)
 		end,
@@ -155,7 +160,7 @@ function M.open(buf)
 			ui.close(key)
 		end,
 	}
-	require("kcrew.ui.menus").menu(bot_name(slug), menus.chat_items(ctx, actions))
+	require("kcrew.ui.menus").menu(bot_name(slug), menus.chat_items(ctx, actions), origin)
 end
 
 return M

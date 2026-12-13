@@ -24,44 +24,11 @@ function M.lines(tool)
 	return lines
 end
 
----@param lines string[]
----@param title string
----@return integer win
-local function float(lines, title)
-	local buf = vim.api.nvim_create_buf(false, true)
-	vim.bo[buf].bufhidden = "wipe"
-	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-	vim.bo[buf].modifiable = false
-	local width = math.max(40, math.floor(vim.o.columns * 0.8))
-	local height = math.max(3, math.min(#lines + 1, math.floor((vim.o.lines - 4) * 0.8)))
-	local win = vim.api.nvim_open_win(buf, true, {
-		relative = "editor",
-		width = math.min(width, vim.o.columns - 2),
-		height = math.min(height, vim.o.lines - 4),
-		row = math.floor((vim.o.lines - height) / 2) - 1,
-		col = math.floor((vim.o.columns - width) / 2),
-		style = "minimal",
-		border = "rounded",
-		title = " " .. title .. " ",
-	})
-	vim.api.nvim_set_option_value("wrap", true, { scope = "local", win = win })
-	local border = require("honcho.highlight").border(require("kcrew.ui.menus").border_color())
-	if border then
-		vim.api.nvim_set_option_value("winhighlight", border, { scope = "local", win = win })
-	end
-	for _, lhs in ipairs({ "q", "<Esc>" }) do
-		vim.keymap.set("n", lhs, function()
-			pcall(vim.api.nvim_win_close, win, true)
-		end, { buffer = buf, silent = true, desc = "Kcrew: close" })
-	end
-	return win
-end
-
 ---Shows a tool call in a floating window: title, input and the whole output.
 ---@param tool KcrewToolCall
 ---@return integer win
 function M.open(tool)
-	return float(M.lines(tool), "Tool call")
+	return require("kcrew.ui.info").show_lines(M.lines(tool), "Tool call")
 end
 
 ---@param item KcrewBoardItem
@@ -97,7 +64,7 @@ end
 ---@param item KcrewBoardItem
 ---@return integer win
 function M.open_item(item)
-	return float(M.item_lines(item), "Work item")
+	return require("kcrew.ui.info").show_lines(M.item_lines(item), "Work item")
 end
 
 return M

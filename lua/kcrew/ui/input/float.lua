@@ -1,0 +1,183 @@
+local window = require("kcrew.ui.window")
+
+local M = {}
+
+M.PAD = vim.api.nvim_create_namespace("kcrew_input_pad")
+
+---Top border only: it separates the box from the chat and carries the title.
+local BORDER = { "", "─", "", "", "", "", "", "" }
+
+---@param win integer
+---@return boolean Whether the window is the message box floating over a chat window
+function M.is_float(win)
+	return vim.api.nvim_win_is_valid(win) and vim.w[win].kcrew_input_float == true
+end
+
+---@param chat_win integer
+---@return integer? The box floating over this chat window
+function M.of_chat(chat_win)
+	if not vim.api.nvim_win_is_valid(chat_win) then
+		return nil
+	end
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(chat_win))) do
+		if M.is_float(win) and vim.w[win].kcrew_chat_win == chat_win then
+			return win
+		end
+	end
+	return nil
+end
+
+---@param chat_win integer
+---@param height integer Lines of text wanted
+---@return table Window config: bottom of the chat window, its whole width
+local function geometry(chat_win, height)
+	local room = vim.api.nvim_win_get_height(chat_win)
+	height = math.max(1, math.min(height, room - 3))
+	return {
+		relative = "win",
+		win = chat_win,
+		anchor = "NW",
+		width = math.max(1, vim.api.nvim_win_get_width(chat_win)),
+		height = height,
+		row = math.max(0, room - height - 1),
+		col = 0,
+	}
+end
+
+---Sets the name in the top border, and the colors of the border.
+---@param win integer
+---@param name string
+function M.title(win, name)
+	vim.api.nvim_win_set_config(win, { title = { { " Message to " .. name .. " ", "FloatTitle" } }, title_pos = "left" })
+	local border = require("honcho.highlight").border(require("kcrew.ui.menus").border_color())
+	if border then
+		window.apply(win, { winhighlight = border })
+	end
+end
+
+---Puts the box at the bottom of its chat window, as high as asked unless the chat window is too small.
+---@param win integer
+---@param height integer
+function M.place(win, height)
+	local chat_win = vim.w[win].kcrew_chat_win
+	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
+		return
+	end
+	local wanted = geometry(chat_win, height)
+	local now = vim.api.nvim_win_get_config(win)
+	if
+		now.win ~= chat_win
+		or now.width ~= wanted.width
+		or now.height ~= wanted.height
+		or now.row ~= wanted.row
+		or now.col ~= wanted.col
+	then
+		vim.api.nvim_win_set_config(win, wanted)
+	end
+end
+
+---@param chat_win integer
+---@param buf integer Message box buffer
+---@return integer win
+function M.open(chat_win, buf)
+	local win = vim.api.nvim_open_win(
+		buf,
+		false,
+		vim.tbl_extend("force", geometry(chat_win, require("kcrew.ui.input").HEIGHT), {
+			style = "minimal",
+			border = BORDER,
+			focusable = true,
+		})
+	)
+	vim.w[win].kcrew_input_float = true
+	vim.w[win].kcrew_chat_win = chat_win
+	window.apply(win, {
+		wrap = true,
+		linebreak = true,
+		signcolumn = require("kcrew.config").get().chat.signs and "yes:1" or "no",
+	})
+	return win
+end
+
+---Keeps the last line of the chat above the box when the cursor is on it: the lines the box covers are virtual
+---lines of the buffer, and only `zb` counts them.
+---@param win integer Chat window
+function M.keep_visible(win)
+	if not M.of_chat(win) then
+		return
+	end
+	local buf = vim.api.nvim_win_get_buf(win)
+	if vim.api.nvim_win_get_cursor(win)[1] >= vim.api.nvim_buf_line_count(buf) then
+		vim.api.nvim_win_call(win, function()
+			vim.cmd("normal! zb")
+		end)
+	end
+end
+
+---Reserves under the last line of a chat the room of the box that floats over it, so no message is ever hidden.
+---@param buf integer Chat buffer
+function M.pad(buf)
+	if not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	local total = 0
+	local wins = {}
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		local box = M.of_chat(win)
+		if box then
+			total = math.max(total, vim.api.nvim_win_get_height(box) + 1)
+			table.insert(wins, win)
+		end
+	end
+	local last = vim.api.nvim_buf_line_count(buf) - 1
+	local marks = vim.api.nvim_buf_get_extmarks(buf, M.PAD, 0, -1, { details = true })
+	local same = #marks == (total > 0 and 1 or 0)
+		and (total == 0 or (marks[1][2] == last and #marks[1][4].virt_lines == total))
+	if not same then
+		vim.api.nvim_buf_clear_namespace(buf, M.PAD, 0, -1)
+		if total > 0 then
+			local lines = {}
+			for position = 1, total do
+				lines[position] = { { "" } }
+			end
+			vim.api.nvim_buf_set_extmark(buf, M.PAD, last, 0, { virt_lines = lines })
+		end
+	end
+	for _, win in ipairs(wins) do
+		M.keep_visible(win)
+	end
+end
+
+---A window that splits comes from the previous window when the box is the current one, which is not always its
+---chat window: make it the chat window, so the new window lands beside the whole block.
+vim.api.nvim_create_autocmd("WinEnter", {
+	group = vim.api.nvim_create_augroup("kcrew_input_float_split", { clear = true }),
+	callback = function()
+		local win = vim.api.nvim_get_current_win()
+		local chat_win = M.is_float(win) and vim.w[win].kcrew_chat_win
+		if chat_win and vim.api.nvim_win_is_valid(chat_win) and vim.fn.win_getid(vim.fn.winnr("#")) ~= chat_win then
+			vim.cmd("noautocmd call win_gotoid(" .. chat_win .. ")")
+			vim.cmd("noautocmd call win_gotoid(" .. win .. ")")
+		end
+	end,
+})
+
+---A split of the box copies its buffer: the new window shows the chat the box floats over instead.
+vim.api.nvim_create_autocmd("WinNew", {
+	group = vim.api.nvim_create_augroup("kcrew_input_float_new", { clear = true }),
+	callback = function()
+		local win = vim.api.nvim_get_current_win()
+		if M.is_float(win) or vim.api.nvim_win_get_config(win).relative ~= "" then
+			return
+		end
+		local buf = vim.api.nvim_win_get_buf(win)
+		for _, box in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			local chat_win = M.is_float(box) and vim.api.nvim_win_get_buf(box) == buf and vim.w[box].kcrew_chat_win
+			if chat_win and vim.api.nvim_win_is_valid(chat_win) then
+				return vim.api.nvim_win_set_buf(win, vim.api.nvim_win_get_buf(chat_win))
+			end
+		end
+	end,
+})
+
+return M

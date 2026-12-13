@@ -529,6 +529,7 @@ local function run_action(buf)
 		return notify("Dashboard", "Nothing to open on this line.", vim.log.levels.INFO)
 	end
 	if action.kind == "chat" then
+		require("kcrew.ui.info").close()
 		return require("kcrew").chat(state.slug)
 	end
 	if action.kind == "older" then
@@ -544,7 +545,7 @@ local function run_action(buf)
 	if action.kind == "artifact" then
 		return require("kcrew.ui.artifacts").open(action.slug)
 	end
-	vim.cmd.edit(vim.fn.fnameescape(action.path))
+	require("kcrew.ui.keys").open_file(action.path)
 end
 
 ---@param buf integer
@@ -594,12 +595,12 @@ function M.open(slug)
 	local name = M.uri(slug)
 	local existing = vim.fn.bufnr(name)
 	if existing ~= -1 and vim.api.nvim_buf_is_valid(existing) then
-		vim.api.nvim_set_current_buf(existing)
+		require("kcrew.ui.info").show(existing, "Dashboard · " .. slug)
 		return M.load(existing)
 	end
 	local buf = vim.api.nvim_create_buf(true, false)
 	vim.api.nvim_buf_set_name(buf, name)
-	vim.api.nvim_set_current_buf(buf)
+	require("kcrew.ui.info").show(buf, "Dashboard · " .. slug)
 	M.attach(buf, slug)
 end
 

@@ -6,6 +6,9 @@ local M = {}
 
 M.FACETS = { "usage", "lessons", "crons" }
 
+---@type table<string, string>
+local TITLES = { usage = "Usage", lessons = "Lessons", crons = "Scheduled jobs" }
+
 ---@param name string
 ---@return string? facet
 function M.parse(name)
@@ -108,12 +111,12 @@ function M.open(facet, opts)
 	local name = "kcrew://" .. facet
 	local existing = vim.fn.bufnr(name)
 	if existing ~= -1 and vim.api.nvim_buf_is_valid(existing) then
-		vim.api.nvim_set_current_buf(existing)
+		require("kcrew.ui.info").show(existing, TITLES[facet])
 		return prepare(existing, facet, opts)
 	end
 	local buf = vim.api.nvim_create_buf(true, false)
 	vim.api.nvim_buf_set_name(buf, name)
-	vim.api.nvim_set_current_buf(buf)
+	require("kcrew.ui.info").show(buf, TITLES[facet])
 	prepare(buf, facet, opts)
 end
 

@@ -81,7 +81,7 @@ local function current_items()
 end
 
 function M.picker()
-	require("snacks").picker(vim.tbl_extend(
+	require("kcrew.ui.menus").picker(vim.tbl_extend(
 		"force",
 		{
 			title = "Kcrew · Bots",

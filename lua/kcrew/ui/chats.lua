@@ -70,7 +70,7 @@ end
 
 function M.picker()
 	local ui = require("kcrew.ui.sessions")
-	require("snacks").picker(vim.tbl_extend(
+	require("kcrew.ui.menus").picker(vim.tbl_extend(
 		"force",
 		{
 			title = "Kcrew · Chats",

@@ -20,7 +20,11 @@ local function message_at(buf)
 	if not span or not position then
 		return nil, nil
 	end
-	return span, chats.display(chats.get(view.slug))[position]
+	if span.hint then
+		return span, nil
+	end
+	local shift = view.rendered.index[1].hint and 1 or 0
+	return span, chats.display(chats.get(view.slug))[position - shift]
 end
 
 ---@param text string
@@ -231,7 +235,7 @@ local function answer(slug)
 			desc = "type your own answer",
 			icon = icon("other"),
 			action = function()
-				vim.ui.input({ prompt = item.question .. " " }, function(text)
+				require("kcrew.ui.menus").input({ prompt = item.question .. " " }, function(text)
 					if text and vim.trim(text) ~= "" then
 						answers[item.question] = vim.trim(text)
 						ask(position + 1)

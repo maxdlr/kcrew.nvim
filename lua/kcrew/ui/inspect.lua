@@ -274,12 +274,12 @@ function M.open(slug, kind)
 	local name = M.uri(slug, kind)
 	local existing = vim.fn.bufnr(name)
 	if existing ~= -1 and vim.api.nvim_buf_is_valid(existing) then
-		vim.api.nvim_set_current_buf(existing)
+		require("kcrew.ui.info").show(existing, TITLES[kind] .. " · " .. slug)
 		return M.load(existing, slug, kind)
 	end
 	local buf = vim.api.nvim_create_buf(true, false)
 	vim.api.nvim_buf_set_name(buf, name)
-	vim.api.nvim_set_current_buf(buf)
+	require("kcrew.ui.info").show(buf, TITLES[kind] .. " · " .. slug)
 	M.attach(buf, slug, kind)
 end
 

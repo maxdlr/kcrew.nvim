@@ -32,6 +32,13 @@ M.last_slug = nil
 ---@field unseen boolean? New content arrived while the reader was not at the bottom
 ---@field layout_key string? Window width and margin the last render was made for
 ---@field pending_key string? What the last render showed of the unconfirmed state (placeholder, pending messages)
+---@field shown KcrewMessage[]? Messages the last render drew
+---@field active_id string? Answer whose options were drawn as active
+---@field render_key string? Options of the last render that change what every message looks like
+---@field regions_key string? Markdown regions given to the parser
+---@field dirty boolean? The chat changed while no window showed it: it is drawn when one does
+---@field last_render number? Milliseconds (monotonic) when the last render ended
+---@field render_scheduled boolean? A render is waiting for its frame
 
 ---@type table<string, string> Highlight of the gutter mark by role
 local SIGN_GROUPS = {
@@ -104,9 +111,6 @@ local function paint_header(buf, view)
 	end
 	if view.unseen then
 		summary = summary .. " · ↓ new messages"
-	end
-	if chat.has_more then
-		summary = summary .. " · older messages above"
 	end
 	vim.api.nvim_buf_clear_namespace(buf, M.HEADER_NAMESPACE, 0, -1)
 	vim.api.nvim_buf_set_extmark(buf, M.HEADER_NAMESPACE, 0, 0, {
@@ -213,9 +217,124 @@ end
 ---@param buf integer
 function M.relayout(buf)
 	local view = view_of(buf)
-	if view and view.rendered and vim.api.nvim_buf_is_valid(buf) and view.layout_key ~= layout_key(bubble_of(buf)) then
+	if not view or not view.rendered or not vim.api.nvim_buf_is_valid(buf) or #vim.fn.win_findbuf(buf) == 0 then
+		return
+	end
+	if view.dirty or view.layout_key ~= layout_key(bubble_of(buf)) then
 		M.render(buf)
 	end
+end
+
+---@param buf integer
+---@param old string[] Lines of the buffer
+---@param new string[] Lines to show
+---@param from integer 1-based first line that may differ
+local function write_from(buf, old, new, from)
+	if vim.api.nvim_buf_line_count(buf) ~= #old then
+		return write(buf, new)
+	end
+	local first, old_last, new_last = from, #old, #new
+	while first <= old_last and first <= new_last and old[first] == new[first] do
+		first = first + 1
+	end
+	while old_last >= first and new_last >= first and old[old_last] == new[new_last] do
+		old_last, new_last = old_last - 1, new_last - 1
+	end
+	vim.bo[buf].modifiable = true
+	vim.api.nvim_buf_set_lines(buf, first - 1, old_last, false, table.move(new, first, new_last, 1, {}))
+	vim.bo[buf].modifiable = false
+	vim.bo[buf].modified = false
+end
+
+---@param buf integer
+---@param rendered KcrewRendered
+---@param from { marks: integer, pads: integer, spans: integer }
+local function paint(buf, rendered, from)
+	for position = from.marks + 1, #rendered.marks do
+		local mark = rendered.marks[position]
+		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
+			end_row = mark.end_lnum and (mark.end_lnum - 1) or nil,
+			end_col = mark.end_col,
+			hl_group = mark.group,
+			hl_eol = mark.hl_eol,
+			priority = mark.priority,
+			strict = mark.end_lnum == nil,
+		})
+	end
+	for position = from.pads + 1, #rendered.pads do
+		local pad = rendered.pads[position]
+		vim.api.nvim_buf_set_extmark(buf, M.PAD_NAMESPACE, pad.lnum - 1, 0, {
+			virt_text = { { string.rep(" ", pad.cols) } },
+			virt_text_pos = "inline",
+		})
+	end
+	if require("kcrew.config").get().chat.signs then
+		for position = from.spans + 1, #rendered.index do
+			local span = rendered.index[position]
+			vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, span.first - 1, 0, {
+				sign_text = "▎",
+				sign_hl_group = SIGN_GROUPS[span.role] or "KcrewNotice",
+			})
+		end
+	end
+end
+
+---Gives the parser the regions of the answers, unless they are the ones it already has.
+---@param view KcrewView
+---@param buf integer
+---@param rendered KcrewRendered
+local function scope(view, buf, rendered)
+	local parts = {}
+	for position, range in ipairs(rendered.markdown) do
+		parts[position] = range.first .. "-" .. range.last
+	end
+	local key = table.concat(parts, ",")
+	if key ~= view.regions_key then
+		view.regions_key = key
+		markdown.scope(buf, rendered.markdown)
+	end
+end
+
+---@param list KcrewMessage[]
+---@param id string?
+---@return integer? Position of the message, from the end
+local function position_of(list, id)
+	for position = #list, 1, -1 do
+		if list[position].id == id then
+			return position
+		end
+	end
+	return nil
+end
+
+---@param view KcrewView
+---@param list KcrewMessage[]
+---@param active string? Answer whose options are active now
+---@return integer? from Position of the first message that is not the one drawn before, when what comes before it can be kept
+local function first_changed(view, list, active)
+	local shown = view.shown
+	if not shown then
+		return nil
+	end
+	local from = 1
+	while from <= #shown and from <= #list and shown[from] == list[from] do
+		if list[from].role == "card" then
+			return nil
+		end
+		from = from + 1
+	end
+	if from < 2 then
+		return nil
+	end
+	if view.active_id ~= active then
+		for _, id in ipairs({ view.active_id or false, active or false }) do
+			local position = id and position_of(list, id) or nil
+			if position and position < from then
+				return nil
+			end
+		end
+	end
+	return from
 end
 
 ---@param buf integer
@@ -226,64 +345,76 @@ function M.render(buf)
 	end
 	local chat = chats.get(view.slug)
 	local bubble = bubble_of(buf)
-	local rendered = render.build(chats.display(chat), {
+	local list = chats.display(chat)
+	local opts = {
 		bot_name = bot_name(view.slug),
 		now = os.time(),
 		approval = chat.approval,
 		question = chat.question,
 		cards = require("kcrew.core.cards").all(),
+		hidden = chats.hidden(chat),
+		can_load = chats.can_load_more(chat),
 		placeholder = chats.wants_placeholder(chat),
 		markdown = require("kcrew.config").get().chat.markdown,
 		width = chat_width(buf),
 		bubble = bubble,
-	})
+	}
+	local key = table.concat({
+		opts.bot_name,
+		opts.hidden,
+		tostring(opts.can_load),
+		tostring(opts.markdown),
+		opts.width or "-",
+		layout_key(bubble),
+	}, "|")
+	local active = render.active_id(list)
+	local previous = view.rendered
+	local rendered, tail
+	if previous and view.render_key == key then
+		local from = first_changed(view, list, active)
+		if from then
+			rendered, tail = render.build_tail(previous, list, opts, from)
+		end
+	end
+	rendered = rendered or render.build(list, opts)
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
+		tail = nil
 	end
 	local anchors = {}
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		anchors[win] = capture(win, view)
 	end
-	local previous_lines = view.rendered and #view.rendered.lines or 0
+	local previous_lines = previous and #previous.lines or 0
 	for _, anchor in pairs(anchors) do
 		if not anchor.bottom and #rendered.lines > previous_lines then
 			view.unseen = true
 		end
 	end
 	view.rendered = rendered
+	view.shown = vim.list_slice(list)
+	view.active_id = active
+	view.render_key = key
+	view.dirty = false
 	view.layout_key = layout_key(bubble)
 	view.pending_key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
-	write(buf, rendered.lines)
+	local from = { marks = 0, pads = 0, spans = 0 }
+	if tail and previous then
+		from = { marks = tail.marks, pads = tail.pads, spans = tail.spans }
+		write_from(buf, previous.lines, rendered.lines, tail.first)
+		vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, tail.first - 1, -1)
+		vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, tail.first - 1, -1)
+	else
+		write(buf, rendered.lines)
+		view.regions_key = nil
+		vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
+		vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, 0, -1)
+	end
 	if require("kcrew.config").get().chat.markdown then
-		markdown.scope(buf, rendered.markdown)
+		scope(view, buf, rendered)
 	end
-	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
-	for _, mark in ipairs(rendered.marks) do
-		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
-			end_row = mark.end_lnum and (mark.end_lnum - 1) or nil,
-			end_col = mark.end_col,
-			hl_group = mark.group,
-			hl_eol = mark.hl_eol,
-			priority = mark.priority,
-			strict = mark.end_lnum == nil,
-		})
-	end
-	vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, 0, -1)
-	for _, pad in ipairs(rendered.pads) do
-		vim.api.nvim_buf_set_extmark(buf, M.PAD_NAMESPACE, pad.lnum - 1, 0, {
-			virt_text = { { string.rep(" ", pad.cols) } },
-			virt_text_pos = "inline",
-		})
-	end
+	paint(buf, rendered, from)
 	paint_header(buf, view)
-	if require("kcrew.config").get().chat.signs then
-		for _, span in ipairs(rendered.index) do
-			vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, span.first - 1, 0, {
-				sign_text = "▎",
-				sign_hl_group = SIGN_GROUPS[span.role] or "KcrewNotice",
-			})
-		end
-	end
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
 			restore(win, view, anchor)
@@ -294,6 +425,36 @@ function M.render(buf)
 			end)
 		end
 	end
+	require("kcrew.ui.input.float").pad(buf)
+	view.last_render = vim.uv.hrtime() / 1e6
+end
+
+---Longest wait between two draws of a chat: the updates that arrive meanwhile are drawn once.
+M.FRAME_MS = 16
+
+---Draws the chat at once, unless it was drawn less than a frame ago (the draw is then done once, when the frame
+---ends) or no window shows it (it is drawn when one does).
+---@param buf integer
+local function request_render(buf)
+	local view = view_of(buf)
+	if not view or not vim.api.nvim_buf_is_valid(buf) or view.render_scheduled then
+		return
+	end
+	if view.rendered and #vim.fn.win_findbuf(buf) == 0 then
+		view.dirty = true
+		return
+	end
+	local wait = view.last_render and (M.FRAME_MS - (vim.uv.hrtime() / 1e6 - view.last_render)) or 0
+	if wait <= 0 then
+		return M.render(buf)
+	end
+	view.render_scheduled = true
+	vim.defer_fn(function()
+		view.render_scheduled = false
+		if view_of(buf) == view and vim.api.nvim_buf_is_valid(buf) then
+			request_render(buf)
+		end
+	end, math.ceil(wait))
 end
 
 ---@param buf integer
@@ -301,7 +462,7 @@ end
 local function paint_message(buf, message)
 	local view = view_of(buf)
 	if view then
-		view.rendered = nil
+		view.rendered, view.shown, view.render_key, view.regions_key = nil, nil, nil, nil
 	end
 	write(buf, { message })
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
@@ -377,6 +538,28 @@ local function load_older(buf)
 	end)
 end
 
+---Shows one more page of older messages, the cursor staying on the message it was on.
+---@param buf integer
+function M.load_more(buf)
+	local view = view_of(buf)
+	if not view or not view.rendered then
+		return
+	end
+	local chat = chats.get(view.slug)
+	if not chats.can_load_more(chat) then
+		return notify(
+			"Chat",
+			string.format("The last %d messages are shown: read the rest in the app with go.", #chat.messages),
+			vim.log.levels.INFO
+		)
+	end
+	local first, second = view.rendered.index[1], view.rendered.index[2]
+	if first and first.hint and second and vim.api.nvim_get_current_buf() == buf and vim.fn.line(".") <= first.last then
+		vim.api.nvim_win_set_cursor(0, { second.first, 0 })
+	end
+	load_older(buf)
+end
+
 ---@param buf integer
 ---@param slug string
 function M.attach(buf, slug)
@@ -402,7 +585,7 @@ function M.attach(buf, slug)
 	local unsubscribe = {
 		bus.on("chat:updated", function(updated)
 			if updated == slug and vim.api.nvim_buf_is_valid(buf) then
-				M.render(buf)
+				request_render(buf)
 				if vim.api.nvim_get_current_buf() == buf then
 					chats.mark_read(slug)
 				end
@@ -415,14 +598,14 @@ function M.attach(buf, slug)
 				local chat = chats.get(slug)
 				local key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
 				if key ~= view.pending_key then
-					M.render(buf)
+					request_render(buf)
 				end
 			end
 		end),
 		bus.on("cards:updated", function()
 			local view = view_of(buf)
 			if view and view.rendered and vim.api.nvim_buf_is_valid(buf) and has_cards(chats.get(slug)) then
-				M.render(buf)
+				request_render(buf)
 			end
 		end),
 		bus.on("session:title", function(key)
@@ -467,14 +650,16 @@ function M.attach(buf, slug)
 		group = group,
 		buffer = buf,
 		callback = function()
-			if vim.fn.line(".") <= 2 then
+			local view = view_of(buf)
+			local first = view and view.rendered and view.rendered.index[1]
+			if vim.fn.line(".") <= (first and first.hint and 4 or 2) then
 				load_older(buf)
 			end
-			local view = view_of(buf)
 			if view and view.unseen and vim.fn.line(".") >= vim.fn.line("$") then
 				view.unseen = false
 				paint_header(buf, view)
 			end
+			require("kcrew.ui.input.float").keep_visible(vim.api.nvim_get_current_win())
 		end,
 	})
 	vim.api.nvim_create_autocmd("WinScrolled", {
@@ -560,6 +745,7 @@ function M.scroll_to_bottom(slug)
 	local last = vim.api.nvim_buf_line_count(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		pcall(vim.api.nvim_win_set_cursor, win, { last, 0 })
+		require("kcrew.ui.input.float").keep_visible(win)
 	end
 end
 
@@ -589,6 +775,9 @@ function M.window_for(slug)
 	if linked and vim.api.nvim_win_is_valid(linked) and vim.api.nvim_win_get_buf(linked) == buf then
 		return linked
 	end
+	if vim.api.nvim_win_get_buf(current) == buf then
+		return current
+	end
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		if vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage() then
 			return win
@@ -603,8 +792,9 @@ function M.open_menu(slug)
 	if not win then
 		return notify("Chat", "That chat is not shown beside its box.", vim.log.levels.WARN)
 	end
+	local origin = require("kcrew.ui.focus").capture()
 	vim.api.nvim_set_current_win(win)
-	require("kcrew.ui.chat.menu").open(vim.api.nvim_win_get_buf(win))
+	require("kcrew.ui.chat.menu").open(vim.api.nvim_win_get_buf(win), origin)
 end
 
 ---@param slug string
@@ -696,8 +886,8 @@ function M.reveal(slug, message_id, cb)
 		if attempts > 20 or not chats.get(slug).has_more then
 			return finish(false)
 		end
-		chats.load_older(slug, function(_, message)
-			if message then
+		chats.load_older(slug, function(_, message, added)
+			if message or added == 0 then
 				return finish(false)
 			end
 			vim.schedule(step)

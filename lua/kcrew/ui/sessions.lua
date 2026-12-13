@@ -68,7 +68,7 @@ end
 
 ---@param agent KcrewAgent?
 function M.ask_title(agent)
-	vim.ui.input({ prompt = "Title (optional): " }, function(title)
+	require("kcrew.ui.menus").input({ prompt = "Title (optional): " }, function(title)
 		if title ~= nil then
 			create(agent, vim.trim(title))
 		end
@@ -97,7 +97,7 @@ end
 
 ---@param key string
 function M.rename(key)
-	vim.ui.input({ prompt = "Rename: ", default = sessions.title(key) or "" }, function(title)
+	require("kcrew.ui.menus").input({ prompt = "Rename: ", default = sessions.title(key) or "" }, function(title)
 		title = title and vim.trim(title) or ""
 		if title == "" then
 			return
@@ -267,7 +267,7 @@ end
 ---@param slug string Id of the chat that is searched
 ---@param hits KcrewSearchHit[]
 local function show_hits(slug, hits)
-	require("snacks").picker({
+	require("kcrew.ui.menus").picker({
 		title = "Kcrew · Search",
 		layout = { preset = "select", layout = { width = 0.7, min_width = 80, max_width = 140 } },
 		finder = function()
@@ -302,7 +302,7 @@ function M.search(slug)
 	if not chat.slot_key then
 		return notify("Chats", "Open the chat first.", vim.log.levels.INFO)
 	end
-	vim.ui.input({ prompt = "Search this chat: " }, function(query)
+	require("kcrew.ui.menus").input({ prompt = "Search this chat: " }, function(query)
 		query = query and vim.trim(query) or ""
 		if query == "" then
 			return

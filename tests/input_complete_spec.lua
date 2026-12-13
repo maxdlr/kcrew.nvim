@@ -1,4 +1,5 @@
 local helpers = require("tests.helpers")
+local support = require("tests.support")
 
 describe("kcrew.ui.input @file completion", function()
 	local input, files, root, previous, probes, sent
@@ -72,6 +73,8 @@ describe("kcrew.ui.input @file completion", function()
 			}
 		end
 		vim.cmd("silent! %bwipeout!")
+		files.load()
+		support.wait(files.ready)
 		input.open("mate")
 		vim.cmd.stopinsert()
 	end)
@@ -114,6 +117,8 @@ describe("kcrew.ui.input @file completion", function()
 			write("many/file" .. number .. ".txt")
 		end
 		files.reset()
+		files.load()
+		support.wait(files.ready)
 		assert.are.equal(50, #files.match("file"))
 	end)
 
@@ -186,10 +191,11 @@ describe("kcrew.ui.input @file completion", function()
 	end)
 
 	it("reads the files once per open, in the background", function()
+		files.reset()
 		local calls, finished = 0, false
 		local original = vim.system
 		vim.system = function(cmd, opts, on_exit)
-			if cmd[1] ~= "git" then
+			if vim.fs.basename(cmd[1]) ~= "git" then
 				return original(cmd, opts, on_exit)
 			end
 			calls = calls + 1
@@ -242,6 +248,8 @@ describe("kcrew.ui.input @file completion", function()
 			vim.fn.writefile({ "x" }, plain .. "/top.lua")
 			vim.cmd.cd(vim.fn.fnameescape(plain))
 			files.reset()
+			files.load()
+			support.wait(files.ready)
 		end)
 
 		after_each(function()
@@ -257,6 +265,8 @@ describe("kcrew.ui.input @file completion", function()
 		it("stops at the limit", function()
 			files.SCAN_LIMIT = 1
 			files.reset()
+			files.load()
+			support.wait(files.ready)
 			assert.are.equal(1, #files.list())
 			files.SCAN_LIMIT = 5000
 		end)
