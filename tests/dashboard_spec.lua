@@ -178,9 +178,7 @@ describe("kcrew.ui.dashboard", function()
 			local view = ui.build({ bot = bot(), data = data(nil), waiting = waiting })
 			assert.are.equal("# Dashboard · Mate", view.lines[1])
 			assert.is_true(line_of(view, "Waiting on you") < line_of(view, "Nothing waits for you."))
-			assert.is_true(
-				line_of(view, "Nothing waits for you.") < line_of(view, "## " .. require("kcrew.ui.icons").get("goal"))
-			)
+			assert.is_true(line_of(view, "Nothing waits for you.") < line_of(view, "Workstreams"))
 		end)
 
 		it(
@@ -211,7 +209,7 @@ describe("kcrew.ui.dashboard", function()
 
 		it("shows the goals, and the key results with a bar only when it is a number", function()
 			local view = ui.build({ bot = bot(), data = data(nil), waiting = waiting })
-			assert.is_truthy(view.lines[line_of(view, "1. Keep the example project")])
+			assert.is_truthy(view.lines[line_of(view, "Keep the example project")])
 			assert.is_truthy(view.lines[line_of(view, "1.50 credits")])
 			assert.is_truthy(view.lines[line_of(view, "Open bugs: 4 / 10  [####------] 40%")])
 			assert.is_truthy(view.lines[line_of(view, "Coverage: 60% / 80%  [########--] 75%")])
@@ -221,23 +219,15 @@ describe("kcrew.ui.dashboard", function()
 
 		it("shows the work items of the ledger with their state, and says when the chat keeps none", function()
 			local view = ui.build({ bot = bot(), data = data(board_reply), waiting = waiting })
-			assert.is_truthy(view.lines[line_of(view, "[open · question] Fix the parser")])
-			assert.is_truthy(view.lines[line_of(view, "[accepted] Write the docs")])
-			assert.is_truthy(view.lines[line_of(view, "Goal of the ledger: Ship the example release")])
+			assert.is_truthy(view.lines[line_of(view, "Fix the parser  needs you")])
+			assert.is_truthy(view.lines[line_of(view, "Write the docs  accepted")])
+			assert.is_truthy(view.lines[line_of(view, "Ship the example release")])
 			local empty = ui.build({ bot = bot(), data = data(nil), waiting = waiting })
 			assert.is_truthy(empty.lines[line_of(empty, "This chat keeps no work ledger.")])
 			local broken = data(nil)
 			broken.board_error = "the work board answered HTTP 500"
 			local failed = ui.build({ bot = bot(), data = broken, waiting = waiting })
 			assert.is_truthy(failed.lines[line_of(failed, "Unable to read the work board")])
-		end)
-
-		it("shows the newest events first, those of the items and the runs of the bot", function()
-			local view = ui.build({ bot = bot(), data = data(board_reply), waiting = waiting })
-			local first = line_of(view, "started via chat")
-			local second = line_of(view, "Fix the parser · report/question: Need a decision")
-			local third = line_of(view, "Write the docs · report/done: Done")
-			assert.is_true(first < second and second < third)
 		end)
 
 		it("collects the links and what each opens", function()
@@ -253,7 +243,7 @@ describe("kcrew.ui.dashboard", function()
 			assert.are.same({ kind = "url", url = "https://example.com/pr/12" }, view.actions[line_of(view, "PR #12")])
 			assert.are.same({ kind = "url", url = "https://example.com/ci/1" }, view.actions[line_of(view, "log: https")])
 			assert.are.same({ kind = "file", path = own }, view.actions[line_of(view, "file: ")])
-			assert.is_nil(view.actions[line_of(view, "lost: no/such/file.md")])
+			assert.is_nil(table.concat(view.lines, "\n"):find("lost:", 1, true))
 			assert.are.same(
 				{ kind = "artifact", slug = "weekly-report" },
 				view.actions[line_of(view, "weekly report: Week 50")]
@@ -268,7 +258,7 @@ describe("kcrew.ui.dashboard", function()
 			local board = vim.deepcopy(board_reply)
 			board.items[1].artifacts = { { name = "env", value = secret } }
 			local view = ui.build({ bot = bot(), data = data(board), waiting = waiting })
-			assert.is_nil(view.actions[line_of(view, "env: ")])
+			assert.is_nil(table.concat(view.lines, "\n"):find("env:", 1, true))
 			vim.fn.delete(dir, "rf")
 		end)
 

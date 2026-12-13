@@ -13,13 +13,14 @@ M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_dashboard")
 
 local BAR_WIDTH = 10
 local TEXT_WIDTH = 100
-local TIMELINE_ROWS = 10
+local RECENT_ITEMS = 5
+local MAX_LINKS = 15
 
----@alias KcrewDashboardAction { kind: "chat" }|{ kind: "url", url: string }|{ kind: "file", path: string }|{ kind: "artifact", slug: string }
+---@alias KcrewDashboardAction { kind: "chat" }|{ kind: "older" }|{ kind: "item", item: KcrewBoardItem }|{ kind: "url", url: string }|{ kind: "file", path: string }|{ kind: "artifact", slug: string }
 
 ---@class KcrewDashboardView
 ---@field lines string[]
----@field marks { lnum: integer, group: string }[]
+---@field marks { lnum: integer, group: string, col: integer?, end_col: integer? }[] Whole line unless `col` (0-based byte) is set
 ---@field actions table<integer, KcrewDashboardAction> By 1-based line
 
 ---@param slug string
@@ -55,10 +56,23 @@ function M.bar(current, target)
 end
 
 ---@param path string
----@return string? absolute A readable file here that `send.deny` does not name
+---@param root string
+---@return boolean
+local function inside(path, root)
+	local base = vim.uv.fs_realpath(root) or root
+	local real = vim.uv.fs_realpath(path) or path
+	return real == base or vim.startswith(real, base .. "/")
+end
+
+---@param path string
+---@return string? absolute A readable file of the working directory that `send.deny` does not name
 local function readable(path)
-	local resolved = refs.resolve(path, vim.fn.getcwd())
-	if not resolved then
+	if path:sub(1, 1) == "$" then
+		return nil
+	end
+	local cwd = vim.fn.getcwd()
+	local resolved = refs.resolve(path, cwd)
+	if not resolved or not inside(resolved, cwd) then
 		return nil
 	end
 	if require("kcrew.core.context").denied(resolved, require("kcrew.config").get().send.deny) then
@@ -84,42 +98,82 @@ local function classify(value)
 	return nil
 end
 
----@param board KcrewBoard
----@param activity KcrewActivityEntry[]
----@return { ts: integer, text: string }[]
-local function timeline(board, activity)
-	local rows = {}
-	for _, item in ipairs(board and board.items or {}) do
-		for _, event in ipairs(item.events) do
-			if event.ts then
-				local kind = event.status ~= "" and (event.kind .. "/" .. event.status) or event.kind
-				local detail = event.text ~= "" and (": " .. format.truncate(event.text, 80)) or ""
-				table.insert(
-					rows,
-					{ ts = event.ts, text = string.format("%s · %s%s", format.truncate(item.title, 30), kind, detail) }
-				)
+---@param text string
+---@param width integer
+---@return string[]
+function M.wrap(text, width)
+	local out = {}
+	for _, paragraph in ipairs(vim.split(text, "\n", { plain = true })) do
+		local line = ""
+		for word in paragraph:gmatch("%S+") do
+			if line == "" then
+				line = word
+			elseif vim.fn.strdisplaywidth(line .. " " .. word) <= width then
+				line = line .. " " .. word
+			else
+				table.insert(out, line)
+				line = word
 			end
 		end
+		table.insert(out, line)
 	end
-	for _, entry in ipairs(activity) do
-		table.insert(rows, { ts = entry.ts, text = "started via " .. (entry.via ~= "" and entry.via or "?") })
-	end
-	table.sort(rows, function(a, b)
-		return a.ts > b.ts
-	end)
-	return vim.list_slice(rows, 1, TIMELINE_ROWS)
+	return out
 end
+
+---`[#######---] 7/10 closed`
+---@param closed integer
+---@param total integer
+---@return string
+function M.progress(closed, total)
+	local filled = total > 0 and math.floor(closed / total * BAR_WIDTH + 0.5) or 0
+	return string.format(
+		"[%s%s] %d/%d closed",
+		string.rep("#", filled),
+		string.rep("-", BAR_WIDTH - filled),
+		closed,
+		total
+	)
+end
+
+---@param now integer
+---@param ts integer?
+---@return string
+local function age(now, ts)
+	local text = format.ago(now, ts)
+	if text == "" or text == "yesterday" then
+		return text
+	end
+	return text .. " ago"
+end
+
+---@type table<KcrewOutcomeTone, string>
+local TONES = {
+	done = "KcrewStateDone",
+	rejected = "KcrewStateRejected",
+	dropped = "KcrewStateDropped",
+	progress = "KcrewStateProgress",
+	blocked = "KcrewStateBlocked",
+}
 
 ---@class KcrewDashboardInput
 ---@field bot KcrewBot
 ---@field data KcrewDashboardData?
 ---@field waiting KcrewWaiting
 ---@field message string? Shown instead of the data (loading, error)
+---@field width integer? Columns the text wraps to
+---@field now integer? Epoch seconds, for the ages
+---@field phase KcrewPhase? What the bot does right now
+---@field expanded boolean? Whether the older items are listed
 
 ---@param input KcrewDashboardInput
 ---@return KcrewDashboardView
 function M.build(input)
 	local view = { lines = {}, marks = {}, actions = {} }
+	local width = math.max(30, input.width or TEXT_WIDTH)
+	local now = input.now or os.time()
+	local core = require("kcrew.core.dashboard")
+	local ascii = require("kcrew.config").get().style.icons == "ascii"
+	local dot = ascii and "*" or "●"
 	local function push(line, group, action)
 		table.insert(view.lines, line)
 		local lnum = #view.lines
@@ -133,9 +187,24 @@ function M.build(input)
 	local function heading(name, label)
 		push("")
 		push(string.format("## %s %s", icons.get(name), label), "KcrewHeader")
-		push("")
+		push(string.rep("─", width), "KcrewBotDim")
+	end
+	---@param item KcrewBoardItem
+	---@param outcome KcrewOutcome
+	---@param extra string
+	local function item_line(item, outcome, extra)
+		local group = TONES[outcome.tone]
+		local title = format.truncate(item.title, math.max(20, width - 36))
+		local line = string.format("%s %s  %s", dot, title, outcome.word)
+		line = extra ~= "" and (line .. " · " .. extra) or line
+		push(line, nil, { kind = "item", item = item })
+		local lnum = #view.lines
+		local from = #dot + 1 + #title + 2
+		table.insert(view.marks, { lnum = lnum, group = group, col = 0, end_col = #dot })
+		table.insert(view.marks, { lnum = lnum, group = group, col = from, end_col = from + #outcome.word })
 	end
 	local data, waiting = input.data, input.waiting
+	local items = data and data.board and data.board.items or {}
 	push("# Dashboard · " .. input.bot.display, "KcrewHeader")
 	push("")
 	push(
@@ -143,6 +212,55 @@ function M.build(input)
 			or ("_" .. (input.message or "Loading…") .. "_"),
 		"KcrewBotDim"
 	)
+
+	if data then
+		heading("goal", "Goal")
+		if data.goals then
+			local goals = data.goals.goals
+			for _, goal in ipairs(goals) do
+				local prefix = #goals > 1 and (goal.number .. ". ") or ""
+				for index, line in ipairs(M.wrap(prefix .. goal.text, width)) do
+					push(index > 1 and #goals > 1 and ("   " .. line) or line)
+				end
+			end
+			if #goals == 0 then
+				push("No goal yet.", "KcrewBotDim")
+			end
+			if data.goals.credits then
+				push(string.format("%.2f credits spent so far", data.goals.credits), "KcrewBotDim")
+			end
+		else
+			push("Unable to read the goals: " .. (data.goals_error or "no answer"), "KcrewError")
+		end
+
+		heading("busy", "In progress")
+		local first = #view.lines
+		if input.phase then
+			local elapsed = input.phase.elapsed and (" · " .. format.elapsed(input.phase.elapsed)) or ""
+			push(
+				string.format("%s %s · %s%s", dot, input.bot.display, format.truncate(input.phase.label, 50), elapsed),
+				"KcrewRunning"
+			)
+		end
+		for _, item in ipairs(items) do
+			local outcome = core.outcome(item)
+			if outcome.tone == "progress" then
+				local step = item.events[#item.events]
+				local since = item.events[1] and item.events[1].ts
+				local parts = {}
+				if step and step.text ~= "" then
+					table.insert(parts, format.truncate(step.text, 50))
+				end
+				if since then
+					table.insert(parts, format.elapsed(math.max(0, now - since)))
+				end
+				item_line(item, outcome, table.concat(parts, " · "))
+			end
+		end
+		if #view.lines == first then
+			push("Nothing is running.", "KcrewBotDim")
+		end
+	end
 
 	heading("attention", "Waiting on you")
 	local first = #view.lines
@@ -177,7 +295,7 @@ function M.build(input)
 			{ kind = "chat" }
 		)
 	end
-	for _, item in ipairs(data and data.board and data.board.items or {}) do
+	for _, item in ipairs(items) do
 		if item.awaits_person then
 			local ask = item.ask and (": " .. format.truncate(item.ask, 80)) or ""
 			push("▌ Needs you · " .. format.truncate(item.title, 60) .. ask, "KcrewActivityAttention", { kind = "chat" })
@@ -191,20 +309,30 @@ function M.build(input)
 		return view
 	end
 
-	heading("goal", "Goals")
+	heading("work", "Workstreams")
+	if data.board_error then
+		push("Unable to read the work board: " .. data.board_error, "KcrewError")
+	elseif not data.board then
+		push("This chat keeps no work ledger.", "KcrewBotDim")
+	elseif #items == 0 then
+		push("No item yet.", "KcrewBotDim")
+	else
+		local sentence = data.board.goal:match("^(.-[%.!?])%s") or data.board.goal
+		push(format.truncate(sentence ~= "" and sentence or "Work items", width), "KcrewHeader")
+		push(M.progress(core.closed(items)), "KcrewRunning")
+		local sorted = core.newest_first(items)
+		for index, item in ipairs(sorted) do
+			if index <= RECENT_ITEMS or input.expanded then
+				item_line(item, core.outcome(item), age(now, core.last_ts(item)))
+			end
+		end
+		if #sorted > RECENT_ITEMS and not input.expanded then
+			push(string.format("+ %d older  (<CR>: list them)", #sorted - RECENT_ITEMS), "KcrewBotDim", { kind = "older" })
+		end
+	end
+
 	if data.goals then
-		for _, goal in ipairs(data.goals.goals) do
-			push(string.format("%d. %s", goal.number, format.truncate(goal.text, TEXT_WIDTH)))
-		end
-		if #data.goals.goals == 0 then
-			push("No goal yet.", "KcrewBotDim")
-		end
-		if data.goals.credits then
-			push(string.format("%.2f credits spent so far", data.goals.credits), "KcrewBotDim")
-		end
-		push("")
-		push("### Key results", "KcrewHeader")
-		push("")
+		heading("goal", "Key results")
 		local any = false
 		for _, row in ipairs(data.goals.key_results) do
 			local result = inspect_api.decode_key_result(row)
@@ -227,65 +355,24 @@ function M.build(input)
 		if not any then
 			push("No key result.", "KcrewBotDim")
 		end
-	else
-		push("Unable to read the goals: " .. (data.goals_error or "no answer"), "KcrewError")
-	end
-
-	heading("work", "Work items")
-	if data.board_error then
-		push("Unable to read the work board: " .. data.board_error, "KcrewError")
-	elseif not data.board then
-		push("This chat keeps no work ledger.", "KcrewBotDim")
-	else
-		if data.board.goal ~= "" then
-			push("Goal of the ledger: " .. format.truncate(data.board.goal, TEXT_WIDTH), "KcrewBotDim")
-		end
-		for _, item in ipairs(data.board.items) do
-			local glyph = item.state == "accepted" and "done"
-				or ((item.state == "rejected" or item.state == "abandoned") and "failed" or "busy")
-			local group = item.state == "accepted" and "KcrewBot" or ((glyph == "failed") and "KcrewError" or nil)
-			local status = item.state == "open" and item.status ~= "" and (" · " .. item.status) or ""
-			push(string.format("%s [%s%s] %s", icons.get(glyph), item.state, status, format.truncate(item.title, 70)), group)
-			if item.summary ~= "" then
-				push("    " .. format.truncate(item.summary, TEXT_WIDTH), "KcrewToolDetail")
-			end
-		end
-		if #data.board.items == 0 then
-			push("No item yet.", "KcrewBotDim")
-		end
-	end
-
-	heading("timeline", "Timeline")
-	local rows = timeline(data.board, data.activity)
-	for _, row in ipairs(rows) do
-		push(string.format("%s  %s", os.date("%m-%d %H:%M", row.ts), format.truncate(row.text, TEXT_WIDTH)))
-	end
-	if #rows == 0 then
-		push("Nothing recorded yet.", "KcrewBotDim")
 	end
 
 	heading("link", "Links")
-	local seen, count = {}, 0
+	local found, seen = {}, {}
 	local function link(label, value, action)
-		local key = action and (action.url or action.path or action.slug) or (label .. value)
-		if seen[key] then
+		local key = action and (action.url or action.path or action.slug)
+		if not key or seen[key] then
 			return
 		end
 		seen[key] = true
-		count = count + 1
-		push(
-			string.format("%s %s", label, format.truncate(value, TEXT_WIDTH)),
-			action and "KcrewFileRef" or "KcrewBotDim",
-			action
-		)
+		table.insert(found, {
+			text = string.format("%s %s", label, format.truncate(value, width - #label - 1)),
+			action = action,
+		})
 	end
-	for _, item in ipairs(data.board and data.board.items or {}) do
-		if item.pr then
-			link(
-				string.format("PR #%d", item.pr),
-				item.pr_url or item.title,
-				item.pr_url and { kind = "url", url = item.pr_url } or nil
-			)
+	for _, item in ipairs(core.newest_first(items)) do
+		if item.pr and item.pr_url then
+			link(string.format("PR #%d", item.pr), item.pr_url, { kind = "url", url = item.pr_url })
 		end
 		for _, artifact in ipairs(item.artifacts) do
 			link(artifact.name .. ":", artifact.value, classify(artifact.value))
@@ -297,14 +384,20 @@ function M.build(input)
 			link(
 				report.kind ~= "" and (report.kind .. " report:") or "report:",
 				report.title ~= "" and report.title or report.slug,
-				{
-					kind = "artifact",
-					slug = report.slug,
-				}
+				{ kind = "artifact", slug = report.slug }
 			)
 		end
 	end
-	if count == 0 then
+	for index, entry in ipairs(found) do
+		if index > MAX_LINKS then
+			break
+		end
+		push(entry.text, "KcrewFileRef", entry.action)
+	end
+	if #found > MAX_LINKS then
+		push(string.format("+ %d more", #found - MAX_LINKS), "KcrewBotDim")
+	end
+	if #found == 0 then
 		push("No link yet.", "KcrewBotDim")
 	end
 	return view
@@ -319,13 +412,23 @@ local function paint(buf, view)
 	vim.bo[buf].modified = false
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	for _, mark in ipairs(view.marks) do
-		vim.api.nvim_buf_set_extmark(
-			buf,
-			M.NAMESPACE,
-			mark.lnum - 1,
-			0,
-			{ end_row = mark.lnum, hl_group = mark.group, hl_eol = true }
-		)
+		if mark.col then
+			vim.api.nvim_buf_set_extmark(
+				buf,
+				M.NAMESPACE,
+				mark.lnum - 1,
+				mark.col,
+				{ end_row = mark.lnum - 1, end_col = mark.end_col, hl_group = mark.group }
+			)
+		else
+			vim.api.nvim_buf_set_extmark(
+				buf,
+				M.NAMESPACE,
+				mark.lnum - 1,
+				0,
+				{ end_row = mark.lnum, hl_group = mark.group, hl_eol = true }
+			)
+		end
 	end
 end
 
@@ -335,6 +438,7 @@ end
 ---@field message string?
 ---@field view KcrewDashboardView?
 ---@field signature string?
+---@field expanded boolean? The older work items are listed
 ---@field stop fun()?
 
 ---@type table<integer, KcrewDashboardState>
@@ -375,8 +479,17 @@ function M.render(buf, force)
 		return
 	end
 	state.signature = signature
-	state.view = M.build({ bot = bot, data = state.data, waiting = waiting, message = state.message })
-	local cursor = vim.fn.bufwinid(buf) ~= -1 and vim.api.nvim_win_get_cursor(vim.fn.bufwinid(buf)) or nil
+	local win = vim.fn.bufwinid(buf)
+	state.view = M.build({
+		bot = bot,
+		data = state.data,
+		waiting = waiting,
+		message = state.message,
+		width = win ~= -1 and (vim.api.nvim_win_get_width(win) - 4) or nil,
+		phase = require("kcrew.core.chats").phase(require("kcrew.core.chats").get(state.slug)),
+		expanded = state.expanded,
+	})
+	local cursor = win ~= -1 and vim.api.nvim_win_get_cursor(win) or nil
 	paint(buf, state.view)
 	if cursor then
 		pcall(vim.api.nvim_win_set_cursor, vim.fn.bufwinid(buf), { math.min(cursor[1], #state.view.lines), cursor[2] })
@@ -417,6 +530,13 @@ local function run_action(buf)
 	end
 	if action.kind == "chat" then
 		return require("kcrew").chat(state.slug)
+	end
+	if action.kind == "older" then
+		state.expanded = true
+		return M.render(buf, true)
+	end
+	if action.kind == "item" then
+		return require("kcrew.ui.detail").open_item(action.item)
 	end
 	if action.kind == "url" then
 		return vim.ui.open(action.url)

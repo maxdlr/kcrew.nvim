@@ -26,6 +26,11 @@ M.LINKS = {
 	KcrewQuestion = "DiagnosticInfo",
 	KcrewOption = "Special",
 	KcrewOptionOld = "Comment",
+	KcrewStateDone = "DiagnosticOk",
+	KcrewStateRejected = "DiagnosticError",
+	KcrewStateDropped = "Comment",
+	KcrewStateProgress = "DiagnosticInfo",
+	KcrewStateBlocked = "DiagnosticWarn",
 }
 
 ---@type table<KcrewBotState, string>

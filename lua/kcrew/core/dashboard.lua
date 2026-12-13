@@ -38,6 +38,97 @@ function M.waiting(bot)
 	return { approval = chat.approval, question = chat.question, cards = pending }
 end
 
+---@alias KcrewOutcomeTone "done"|"rejected"|"dropped"|"progress"|"blocked"
+
+---@class KcrewOutcome
+---@field word string Plain word shown for the item
+---@field tone KcrewOutcomeTone
+---@field delivered boolean Closed with its work delivered (counts in the progress bar)
+
+---Last report of the worker: the newest `report` event, else the status the ledger keeps.
+---@param item KcrewBoardItem
+---@return string
+local function last_report(item)
+	local status = item.status
+	for _, event in ipairs(item.events) do
+		if event.kind == "report" and event.status ~= "" then
+			status = event.status
+		end
+	end
+	return status
+end
+
+---Plain words for the fields of an item. An item closed as `abandoned` whose worker reported `done`
+---was delivered: the ledger was only tidied up.
+---@param item KcrewBoardItem
+---@return KcrewOutcome
+function M.outcome(item)
+	if item.state == "accepted" then
+		return { word = "accepted", tone = "done", delivered = true }
+	end
+	if item.state == "rejected" then
+		return { word = "rejected", tone = "rejected", delivered = false }
+	end
+	if item.state == "abandoned" then
+		if last_report(item) == "done" then
+			return { word = "delivered", tone = "done", delivered = true }
+		end
+		return { word = "dropped", tone = "dropped", delivered = false }
+	end
+	local status = last_report(item)
+	if item.awaits_person or status == "question" then
+		return { word = "needs you", tone = "blocked", delivered = false }
+	end
+	if status == "blocked" then
+		return { word = "blocked", tone = "blocked", delivered = false }
+	end
+	return { word = "in progress", tone = "progress", delivered = false }
+end
+
+---@param item KcrewBoardItem
+---@return integer? ts Time of the newest event
+function M.last_ts(item)
+	local newest
+	for _, event in ipairs(item.events) do
+		if event.ts and (not newest or event.ts > newest) then
+			newest = event.ts
+		end
+	end
+	return newest
+end
+
+---Newest first; an item without event keeps its place in the ledger, which lists the oldest first.
+---@param items KcrewBoardItem[]
+---@return KcrewBoardItem[]
+function M.newest_first(items)
+	local order = {}
+	for index, item in ipairs(items) do
+		table.insert(order, { item = item, ts = M.last_ts(item) or 0, index = index })
+	end
+	table.sort(order, function(a, b)
+		if a.ts ~= b.ts then
+			return a.ts > b.ts
+		end
+		return a.index > b.index
+	end)
+	return vim.tbl_map(function(entry)
+		return entry.item
+	end, order)
+end
+
+---@param items KcrewBoardItem[]
+---@return integer delivered
+---@return integer total
+function M.closed(items)
+	local delivered = 0
+	for _, item in ipairs(items) do
+		if M.outcome(item).delivered then
+			delivered = delivered + 1
+		end
+	end
+	return delivered, #items
+end
+
 ---Reads what the Goals tab and the work board of the app show, in three requests that do not wait for each other.
 ---@param bot KcrewBot
 ---@param cb fun(data: KcrewDashboardData?, message: string?)

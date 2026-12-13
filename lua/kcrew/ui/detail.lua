@@ -24,11 +24,10 @@ function M.lines(tool)
 	return lines
 end
 
----Shows a tool call in a floating window: title, input and the whole output.
----@param tool KcrewToolCall
+---@param lines string[]
+---@param title string
 ---@return integer win
-function M.open(tool)
-	local lines = M.lines(tool)
+local function float(lines, title)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -43,7 +42,7 @@ function M.open(tool)
 		col = math.floor((vim.o.columns - width) / 2),
 		style = "minimal",
 		border = "rounded",
-		title = " Tool call ",
+		title = " " .. title .. " ",
 	})
 	vim.api.nvim_set_option_value("wrap", true, { scope = "local", win = win })
 	local border = require("honcho.highlight").border(require("kcrew.ui.menus").border_color())
@@ -56,6 +55,49 @@ function M.open(tool)
 		end, { buffer = buf, silent = true, desc = "Kcrew: close" })
 	end
 	return win
+end
+
+---Shows a tool call in a floating window: title, input and the whole output.
+---@param tool KcrewToolCall
+---@return integer win
+function M.open(tool)
+	return float(M.lines(tool), "Tool call")
+end
+
+---@param item KcrewBoardItem
+---@return string[]
+function M.item_lines(item)
+	local outcome = require("kcrew.core.dashboard").outcome(item)
+	local lines = { item.title, "", "State: " .. outcome.word }
+	if item.status ~= "" then
+		table.insert(lines, "Last report: " .. item.status)
+	end
+	if item.pr then
+		table.insert(lines, "PR: #" .. item.pr .. (item.pr_url and (" " .. item.pr_url) or ""))
+	end
+	if item.ask then
+		table.insert(lines, "Ask: " .. item.ask)
+	end
+	if item.summary ~= "" then
+		vim.list_extend(lines, { "", "Summary" })
+		vim.list_extend(lines, lines_of(item.summary))
+	end
+	if #item.events > 0 then
+		vim.list_extend(lines, { "", "Events" })
+		for _, event in ipairs(item.events) do
+			local kind = event.status ~= "" and (event.kind .. "/" .. event.status) or event.kind
+			local when = event.ts and os.date("%m-%d %H:%M", event.ts) or "--"
+			table.insert(lines, string.format("%s  %s%s", when, kind, event.text ~= "" and (": " .. event.text) or ""))
+		end
+	end
+	return lines
+end
+
+---Shows a work item in a floating window: state, summary, pull request and times.
+---@param item KcrewBoardItem
+---@return integer win
+function M.open_item(item)
+	return float(M.item_lines(item), "Work item")
 end
 
 return M

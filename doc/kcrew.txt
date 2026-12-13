@@ -468,13 +468,29 @@ its `goals` (with key results, reports and check-ins) and its `activity`.
                                                              *kcrew-dashboard*
 `:Kcrew inspect dashboard [bot]`, "Dashboard" in the general menu, the chat
 menu and the actions of the bots picker open `kcrew://bot/<slug>/dashboard`, a
-read-only text page of what the Dashboard and Goals tabs of the app show, from
-the gateway's own data: what waits for you (tool call, question, cards, work
-items that need you), the goals, the key results (a bar when the reading and
-the target are numbers), the work items of the bot's work ledger, the recent
-timeline and the links (pull requests, artifacts, files, reports). The ledger
-is read as the Crew page does, for the chat of the bot: a bot that does not
-conduct work from its own chat has none, and the page says so.
+read-only text page laid out like the Dashboard page of the app, from the
+gateway's own data, in this order: Goal (whole text, wrapped to the window),
+In progress (the bot and the workers that run, with step and elapsed time),
+Waiting on you (tool call, question, cards, work items that need you),
+Workstreams, Key results (a bar when the reading and the target are numbers)
+and Links. There is no Next section: no route that kcrew reads carries it.
+
+Workstreams shows the ledger of the bot's chat with a bar
+`[#######---] 7/10 closed` (items closed with their work delivered, over all
+items), then the 5 newest items, one line each: glyph, title, state word, age.
+The rest is one line `+ N older`; <CR> on it lists them. <CR> on an item opens
+a float with its summary, last report, pull request, ask and events. State
+words: `delivered` (closed as abandoned but the worker reported done) and
+`accepted` in `KcrewStateDone`, `rejected` in `KcrewStateRejected`, `dropped`
+(abandoned without a done report) in `KcrewStateDropped`, `in progress` in
+`KcrewStateProgress`, `blocked` and `needs you` in `KcrewStateBlocked`.
+
+Links only keeps what is real: http(s) URLs, pull requests, artifacts of the
+library and existing files under the working directory (not `send.deny`
+ones, not `$VARIABLE` paths); notes and other text are dropped. Newest first,
+15 at most, then `+ N more`. The ledger is read as the Crew page does, for the
+chat of the bot: a bot that does not conduct work from its own chat has none,
+and the page says so.
 
 `R` reads again, `go` opens the URL under the cursor, else the bot in the
 app, `q` closes, <CR> opens the
@@ -554,7 +570,9 @@ overridden: `KcrewUser`, `KcrewBot`, `KcrewHeader`, `KcrewTool`,
 (the bot waits for you), `KcrewRunning` (spinner and count of the
 running work; the progress bars of the dashboard), `KcrewOption` (the pills of
 the options of the last answer, link to `Special`), `KcrewOptionOld` (those of
-older answers, link to `Comment`), `KcrewBotIdle`, `KcrewBotBusy`,
+older answers, link to `Comment`), `KcrewStateDone`, `KcrewStateRejected`,
+`KcrewStateDropped`, `KcrewStateProgress`, `KcrewStateBlocked` (the state words
+of the dashboard), `KcrewBotIdle`, `KcrewBotBusy`,
 `KcrewBotApproval`, `KcrewBotQuestion`, `KcrewBotUnread`, `KcrewBotDim`.
 
 `KcrewFileRef` (default link to `Directory`) colors the `@path` and
