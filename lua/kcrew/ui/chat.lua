@@ -3,6 +3,7 @@ local bus = require("kcrew.core.bus")
 local chats = require("kcrew.core.chats")
 local highlights = require("kcrew.ui.highlights")
 local markdown = require("kcrew.ui.markdown")
+local paint = require("kcrew.ui.chat.paint")
 local notify = require("kcrew.notify").notify
 local render = require("kcrew.ui.render")
 
@@ -12,6 +13,9 @@ local window = require("kcrew.ui.chat.window")
 local M = {}
 
 local MIN_BUBBLE = 10
+
+---@type fun(buf: integer)
+local render_smart
 
 local views, buffers = state.views, state.buffers
 local view_of, bot_name = state.view_of, state.bot_name
@@ -39,13 +43,9 @@ M.last_slug = nil
 ---@field dirty boolean? The chat changed while no window showed it: it is drawn when one does
 ---@field last_render number? Milliseconds (monotonic) when the last render ended
 ---@field render_scheduled boolean? A render is waiting for its frame
-
----@type table<string, string> Highlight of the gutter mark by role
-local SIGN_GROUPS = {
-	user = "KcrewUser",
-	assistant = "KcrewBot",
-	tool = "KcrewTool",
-}
+---@field stage table? The build of the whole chat, made in slices
+---@field paint_job table? The paint of what is out of view, made in slices
+---@field touched boolean? The chat changed while a sliced draw was running: it is drawn again after it
 
 ---@param slug string
 ---@return string
@@ -221,7 +221,7 @@ function M.relayout(buf)
 		return
 	end
 	if view.dirty or view.layout_key ~= layout_key(bubble_of(buf)) then
-		M.render(buf)
+		render_smart(buf)
 	end
 end
 
@@ -246,52 +246,23 @@ local function write_from(buf, old, new, from)
 	vim.bo[buf].modified = false
 end
 
----@param buf integer
----@param rendered KcrewRendered
----@param from { marks: integer, pads: integer, spans: integer }
-local function paint(buf, rendered, from)
-	for position = from.marks + 1, #rendered.marks do
-		local mark = rendered.marks[position]
-		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
-			end_row = mark.end_lnum and (mark.end_lnum - 1) or nil,
-			end_col = mark.end_col,
-			hl_group = mark.group,
-			hl_eol = mark.hl_eol,
-			priority = mark.priority,
-			strict = mark.end_lnum == nil,
-		})
-	end
-	for position = from.pads + 1, #rendered.pads do
-		local pad = rendered.pads[position]
-		vim.api.nvim_buf_set_extmark(buf, M.PAD_NAMESPACE, pad.lnum - 1, 0, {
-			virt_text = { { string.rep(" ", pad.cols) } },
-			virt_text_pos = "inline",
-		})
-	end
-	if require("kcrew.config").get().chat.signs then
-		for position = from.spans + 1, #rendered.index do
-			local span = rendered.index[position]
-			vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, span.first - 1, 0, {
-				sign_text = "▎",
-				sign_hl_group = SIGN_GROUPS[span.role] or "KcrewNotice",
-			})
-		end
-	end
-end
-
 ---Gives the parser the regions of the answers, unless they are the ones it already has.
 ---@param view KcrewView
 ---@param buf integer
 ---@param rendered KcrewRendered
-local function scope(view, buf, rendered)
-	local parts = {}
-	for position, range in ipairs(rendered.markdown) do
-		parts[position] = range.first .. "-" .. range.last
+---@param around { [1]: integer, [2]: integer }? Only the answers that touch these lines: the rest follows later
+local function scope(view, buf, rendered, around)
+	local parts, regions = {}, {}
+	for _, range in ipairs(rendered.markdown) do
+		if not around or (range.last >= around[1] and range.first <= around[2]) then
+			table.insert(parts, range.first .. "-" .. range.last)
+			table.insert(regions, range)
+		end
 	end
-	local key = table.concat(parts, ",")
+	local key = (around and "v:" or "") .. table.concat(parts, ",")
 	if key ~= view.regions_key then
 		view.regions_key = key
-		markdown.scope(buf, rendered.markdown)
+		markdown.scope(buf, regions)
 	end
 end
 
@@ -330,19 +301,28 @@ local function first_changed(view, list, active)
 		for _, id in ipairs({ view.active_id or false, active or false }) do
 			local position = id and position_of(list, id) or nil
 			if position and position < from then
-				return nil
+				from = position
 			end
+		end
+		if from < 2 then
+			return nil
 		end
 	end
 	return from
 end
 
+---@class KcrewPlan
+---@field chat KcrewChat
+---@field bubble KcrewBubble?
+---@field list KcrewMessage[]
+---@field opts KcrewRenderOpts
+---@field key string Options of the render that change what every message looks like
+---@field active string? Answer whose options are active
+
 ---@param buf integer
-function M.render(buf)
-	local view = view_of(buf)
-	if not view or not vim.api.nvim_buf_is_valid(buf) then
-		return
-	end
+---@param view KcrewView
+---@return KcrewPlan
+local function plan(buf, view)
 	local chat = chats.get(view.slug)
 	local bubble = bubble_of(buf)
 	local list = chats.display(chat)
@@ -367,16 +347,60 @@ function M.render(buf)
 		opts.width or "-",
 		layout_key(bubble),
 	}, "|")
-	local active = render.active_id(list)
+	return { chat = chat, bubble = bubble, list = list, opts = opts, key = key, active = render.active_id(list) }
+end
+
+---@param view KcrewView
+---@param p KcrewPlan
+---@return KcrewRendered rendered
+---@return KcrewTailInfo? tail
+local function build_for(view, p)
 	local previous = view.rendered
 	local rendered, tail
-	if previous and view.render_key == key then
-		local from = first_changed(view, list, active)
+	if previous and view.render_key == p.key then
+		local from = first_changed(view, p.list, p.active)
 		if from then
-			rendered, tail = render.build_tail(previous, list, opts, from)
+			rendered, tail = render.build_tail(previous, p.list, p.opts, from)
 		end
 	end
-	rendered = rendered or render.build(list, opts)
+	return rendered or render.build(p.list, p.opts), tail
+end
+
+---What a sliced draw does when the last slice is done: the parser gets every answer, and what arrived meanwhile is drawn.
+---@param buf integer
+---@param view KcrewView
+local function painted(buf, view)
+	paint.hide_loading(buf)
+	if view_of(buf) ~= view then
+		return
+	end
+	if view.rendered and require("kcrew.config").get().chat.markdown then
+		scope(view, buf, view.rendered)
+	end
+	if view.touched then
+		view.touched = false
+		render_smart(buf)
+	end
+end
+
+---Stops what a draw left to do (the slices of a build or of a paint): a draw that starts now makes it useless.
+---@param buf integer
+---@param view KcrewView
+local function settle(buf, view)
+	view.stage = nil
+	paint.flush(view)
+	paint.hide_loading(buf)
+end
+
+---Writes a build to the buffer and paints it.
+---@param buf integer
+---@param view KcrewView
+---@param p KcrewPlan
+---@param rendered KcrewRendered
+---@param tail KcrewTailInfo?
+---@param sliced boolean Whether what is out of view may be painted in later slices
+local function commit(buf, view, p, rendered, tail, sliced)
+	local previous = view.rendered
 	if #rendered.lines == 0 then
 		rendered.lines = { "No messages yet." }
 		tail = nil
@@ -392,12 +416,12 @@ function M.render(buf)
 		end
 	end
 	view.rendered = rendered
-	view.shown = vim.list_slice(list)
-	view.active_id = active
-	view.render_key = key
+	view.shown = vim.list_slice(p.list)
+	view.active_id = p.active
+	view.render_key = p.key
 	view.dirty = false
-	view.layout_key = layout_key(bubble)
-	view.pending_key = tostring(chats.wants_placeholder(chat)) .. "|" .. #chats.pending_messages(chat)
+	view.layout_key = layout_key(p.bubble)
+	view.pending_key = tostring(chats.wants_placeholder(p.chat)) .. "|" .. #chats.pending_messages(p.chat)
 	local from = { marks = 0, pads = 0, spans = 0 }
 	if tail and previous then
 		from = { marks = tail.marks, pads = tail.pads, spans = tail.spans }
@@ -410,10 +434,14 @@ function M.render(buf)
 		vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 		vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, 0, -1)
 	end
-	if require("kcrew.config").get().chat.markdown then
-		scope(view, buf, rendered)
+	local markdown_on = require("kcrew.config").get().chat.markdown
+	local heavy = sliced and paint.count(rendered, from) > paint.EAGER
+	if not heavy then
+		if markdown_on then
+			scope(view, buf, rendered)
+		end
+		paint.paint(buf, rendered, from)
 	end
-	paint(buf, rendered, from)
 	paint_header(buf, view)
 	for win, anchor in pairs(anchors) do
 		if vim.api.nvim_win_is_valid(win) then
@@ -425,9 +453,115 @@ function M.render(buf)
 			end)
 		end
 	end
+	if heavy then
+		if markdown_on then
+			scope(view, buf, rendered, { paint.visible(buf) })
+		end
+		paint.start(view, buf, rendered, from, function()
+			painted(buf, view)
+		end)
+	else
+		paint.hide_loading(buf)
+	end
 	require("kcrew.ui.input.float").pad(buf)
 	view.last_render = vim.uv.hrtime() / 1e6
 end
+
+---Draws the chat now, whatever it costs. Kept for what needs the result at once; what runs while the reader moves
+---goes through `render_smart`.
+---@param buf integer
+function M.render(buf)
+	local view = view_of(buf)
+	if not view or not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	settle(buf, view)
+	local p = plan(buf, view)
+	local rendered, tail = build_for(view, p)
+	commit(buf, view, p, rendered, tail, false)
+end
+
+---Builds a whole chat in slices of a few milliseconds, then draws it. The chat shows what it showed before, and
+---`Loading…`, until the build is done.
+---@param buf integer
+---@param view KcrewView
+---@param p KcrewPlan
+local function stage(buf, view, p)
+	local job = {}
+	view.stage = job
+	view.touched = false
+	paint.show_loading(buf)
+	local total = #p.list
+	local prefix_opts = setmetatable(
+		{ placeholder = false, approval = false, question = false, active_id = p.active or false },
+		{ __index = p.opts }
+	)
+	local built, count, step = nil, 0, 8
+	local function slice()
+		if view.stage ~= job or not vim.api.nvim_buf_is_valid(buf) then
+			return
+		end
+		local started = vim.uv.hrtime() / 1e6
+		local upto = math.min(count + step, total)
+		local rendered, tail
+		if upto >= total then
+			if built then
+				rendered, tail = render.build_tail(built, p.list, p.opts, count + 1)
+			end
+			rendered = rendered or render.build(p.list, p.opts)
+			view.stage = nil
+			commit(buf, view, p, rendered, nil, true)
+			if view.touched and not view.paint_job then
+				view.touched = false
+				render_smart(buf)
+			end
+			return
+		end
+		local prefix = table.move(p.list, 1, upto, 1, {})
+		if built then
+			built = render.build_tail(built, prefix, prefix_opts, count + 1) or render.build(prefix, prefix_opts)
+		else
+			built = render.build(prefix, prefix_opts)
+		end
+		count = upto
+		local spent = math.max(vim.uv.hrtime() / 1e6 - started, 0.1)
+		step = math.max(2, math.min(200, math.floor(step * paint.SLICE_MS / spent)))
+		vim.schedule(slice)
+	end
+	vim.schedule(slice)
+end
+
+---Draws the chat without holding the main thread: what changed at the end is drawn at once, a whole chat is built in
+---slices behind a `Loading…`, and what is out of view is painted last.
+---@param buf integer
+render_smart = function(buf)
+	local view = view_of(buf)
+	if not view or not vim.api.nvim_buf_is_valid(buf) then
+		return
+	end
+	if view.stage or view.paint_job then
+		view.touched = true
+		return
+	end
+	local p = plan(buf, view)
+	if view.rendered and view.render_key == p.key then
+		local from = first_changed(view, p.list, p.active)
+		local rendered, tail
+		if from then
+			rendered, tail = render.build_tail(view.rendered, p.list, p.opts, from)
+		end
+		if rendered then
+			return commit(buf, view, p, rendered, tail, true)
+		end
+	end
+	if #p.list < M.ASYNC_MESSAGES then
+		return M.render(buf)
+	end
+	stage(buf, view, p)
+end
+
+---Chats of at least this many messages are built in slices when they are drawn again from scratch.
+M.ASYNC_MESSAGES = 40
 
 ---Longest wait between two draws of a chat: the updates that arrive meanwhile are drawn once.
 M.FRAME_MS = 16
@@ -446,7 +580,7 @@ local function request_render(buf)
 	end
 	local wait = view.last_render and (M.FRAME_MS - (vim.uv.hrtime() / 1e6 - view.last_render)) or 0
 	if wait <= 0 then
-		return M.render(buf)
+		return render_smart(buf)
 	end
 	view.render_scheduled = true
 	vim.defer_fn(function()
@@ -513,7 +647,7 @@ function M.reload(buf)
 				return notify("Chat", message, vim.log.levels.WARN)
 			end
 			if not view.rendered then
-				M.render(buf)
+				render_smart(buf)
 			end
 			chats.sync_pending(view.slug)
 			if has_cards(chat) then

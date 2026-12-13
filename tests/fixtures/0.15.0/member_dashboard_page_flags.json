@@ -1,0 +1,17 @@
+{
+ "instance_version": 1,
+ "state": "live",
+ "html": "",
+ "manifest": {
+  "types": {}
+ },
+ "rendered_html": "<!DOCTYPE html><html><head><style>.x{color:red}</style><script type=\"application/json\" id=\"kirocrew-dashboard-data\">{\"fields\": {\"flags\": [{\"key\": \"new-checkout\", \"name\": \"New checkout\", \"enabled\": true, \"env\": \"prod\", \"rollout\": 40, \"owner\": \"team-pay\", \"updated_at\": \"2026-12-13T11:00:00Z\", \"rules\": [{\"a\": 1}, {\"a\": 2}]}, {\"key\": \"dark-mode\", \"name\": \"Dark mode\", \"enabled\": false, \"env\": \"staging\", \"rollout\": 0.5, \"owner\": \"team-ui\", \"updated_at\": 1797159600, \"tags\": [\"ui\", \"beta\"]}], \"environments\": {\"prod\": {\"name\": \"Production\", \"region\": \"eu\", \"live\": true, \"deployed_at\": \"2026-12-13T08:00:00Z\"}, \"staging\": {\"region\": \"eu\", \"live\": false}}, \"counts\": {\"total\": 2, \"enabled\": 1}, \"note\": \"All good\"}, \"agentic\": [\"flags\"], \"seq\": 3, \"missing\": [\"owner_notes\"], \"written_at\": {\"flags\": \"2026-12-13T13:00:00+00:00\"}, \"locale\": \"en\", \"subject\": \"crewmate\", \"last_user_at\": \"2026-12-13T10:00:00+00:00\", \"version\": 2, \"generation\": \"g1\"}</script></head><body><p>page</p></body></html>",
+ "fields": [
+  "counts",
+  "environments",
+  "flags",
+  "note"
+ ],
+ "scripts": false,
+ "locale": "en"
+}

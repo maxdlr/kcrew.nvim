@@ -61,6 +61,7 @@ local UNKNOWN_WIDTH = 80
 ---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
 ---@field now integer? Epoch seconds
 ---@field width integer? Columns the pills of the options wrap to (80 by default)
+---@field active_id (string|false)? Answer whose options are active, `false` for none; the last answer when absent
 ---@field bubble KcrewBubble? Your messages are wrapped to the right part of the window and get a virtual margin
 
 ---@param ts integer?
@@ -480,7 +481,11 @@ function M.build(messages, opts, tail)
 		width = opts.width or UNKNOWN_WIDTH,
 	}
 	local index, unknown = {}, 0
-	builder.active_id = M.active_id(messages)
+	local active = opts.active_id
+	if active == nil then
+		active = M.active_id(messages)
+	end
+	builder.active_id = active or nil
 	if tail then
 		for position = 1, tail.lines do
 			builder.lines[position] = ""

@@ -1,5 +1,4 @@
 local chats = require("kcrew.core.chats")
-local refs = require("kcrew.ui.refs")
 local render = require("kcrew.ui.render")
 local state = require("kcrew.ui.chat.state")
 local actions_of = require("kcrew.ui.chat.actions")
@@ -54,7 +53,6 @@ function M.open(buf, origin)
 			end
 		end
 	end
-	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
 	local reply_options = span and options_at(buf, nil, span.id) or nil
 	local menus = require("kcrew.ui.menus")
 	local ctx = {
@@ -64,7 +62,7 @@ function M.open(buf, origin)
 		busy = chats.busy(slug),
 		message = message and message.role or nil,
 		block = block ~= nil,
-		ref = ref ~= nil and refs.resolve(ref.path, vim.fn.getcwd()) ~= nil,
+		ref = require("kcrew.ui.keys").file_under_cursor() ~= nil,
 		refs = has_references(lines, span),
 		older = chats.can_load_more(chat),
 		tool = message ~= nil and message.role == "tool" and message.tool ~= nil,

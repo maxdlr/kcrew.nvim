@@ -103,11 +103,8 @@ end
 ---lines of the buffer, and only `zb` counts them.
 ---@param win integer Chat window
 function M.keep_visible(win)
-	if not M.of_chat(win) then
-		return
-	end
 	local buf = vim.api.nvim_win_get_buf(win)
-	if vim.api.nvim_win_get_cursor(win)[1] >= vim.api.nvim_buf_line_count(buf) then
+	if vim.api.nvim_win_get_cursor(win)[1] >= vim.api.nvim_buf_line_count(buf) and M.of_chat(win) then
 		vim.api.nvim_win_call(win, function()
 			vim.cmd("normal! zb")
 		end)
@@ -125,7 +122,8 @@ function M.pad(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		local box = M.of_chat(win)
 		if box then
-			total = math.max(total, vim.api.nvim_win_get_height(box) + 1)
+			local strip = require("kcrew.ui.activity").shown(win) and 1 or 0
+			total = math.max(total, vim.api.nvim_win_get_height(box) + 1 + strip)
 			table.insert(wins, win)
 		end
 	end

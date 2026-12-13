@@ -1,6 +1,7 @@
 local artifacts = require("kcrew.core.artifacts")
 local bots = require("kcrew.core.bots")
 local dashboard = require("kcrew.core.dashboard")
+local artifacts_api = require("kcrew.api.artifacts")
 local format = require("kcrew.ui.format")
 local icons = require("kcrew.ui.icons")
 local inspect_api = require("kcrew.api.inspect")
@@ -15,8 +16,9 @@ local BAR_WIDTH = 10
 local TEXT_WIDTH = 100
 local RECENT_ITEMS = 5
 local MAX_LINKS = 15
+local MAX_ROWS = 10
 
----@alias KcrewDashboardAction { kind: "chat" }|{ kind: "older" }|{ kind: "item", item: KcrewBoardItem }|{ kind: "url", url: string }|{ kind: "file", path: string }|{ kind: "artifact", slug: string }
+---@alias KcrewDashboardAction { kind: "chat" }|{ kind: "older" }|{ kind: "item", item: KcrewBoardItem }|{ kind: "url", url: string }|{ kind: "file", path: string }|{ kind: "artifact", slug: string }|{ kind: "row", label: string, row: KcrewPageRow }|{ kind: "rows", label: string, groups: { group: string?, rows: KcrewPageRow[] }[] }
 
 ---@class KcrewDashboardView
 ---@field lines string[]
@@ -155,6 +157,85 @@ local TONES = {
 	blocked = "KcrewStateBlocked",
 }
 
+---@param value any
+---@param now integer
+---@param width integer
+---@return string
+local function show(value, now, width)
+	if type(value) == "string" then
+		local ts = artifacts_api.parse_time(value)
+		return ts and age(now, ts) or format.truncate(value, width)
+	end
+	if type(value) == "table" then
+		local ok, encoded = pcall(vim.json.encode, value)
+		return format.truncate(ok and encoded or "…", width)
+	end
+	return tostring(value)
+end
+
+---One row of an array: `#1576 Title  [review] [ci] [merge]  3 h ago`.
+---@param row KcrewPageRow
+---@param indent string
+---@param width integer
+---@param now integer
+---@return string line
+---@return integer? from Byte where the dim part (tags, age) starts
+local function row_text(row, indent, width, now)
+	local tags = vim.tbl_map(function(tag)
+		return "[" .. format.truncate(tag, 14) .. "]"
+	end, row.tags)
+	local tail = table.concat(tags, " ")
+	if row.bar then
+		tail = vim.trim(tail .. " " .. row.bar)
+	end
+	local when = row.ts and age(now, row.ts) or ""
+	tail = vim.trim(tail .. (when ~= "" and ("  " .. when) or ""))
+	local head = indent .. (row.id and (row.id .. " ") or "")
+	local room = math.max(16, width - vim.fn.strdisplaywidth(head) - vim.fn.strdisplaywidth(tail) - 2)
+	local title = format.truncate(row.title, room)
+	if tail == "" then
+		return head .. title, nil
+	end
+	return head .. title .. "  " .. tail, #head + #title + 2
+end
+
+---@param row KcrewPageRow
+---@param now integer
+---@return string[]
+local function row_detail(row, now)
+	local lines = { "# " .. row.title, "" }
+	local keys = vim.tbl_keys(row.raw)
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local value = row.raw[key]
+		local text = show(value, now, 400)
+		if type(value) == "string" and artifacts_api.parse_time(value) then
+			text = value .. " (" .. text .. ")"
+		end
+		table.insert(lines, string.format("%s: %s", key, text))
+	end
+	return lines
+end
+
+---@param groups { group: string?, rows: KcrewPageRow[] }[]
+---@param now integer
+---@return string[]
+local function rows_detail(groups, now)
+	local lines = {}
+	for _, group in ipairs(groups) do
+		if group.group then
+			table.insert(lines, "## " .. group.group)
+		end
+		for _, row in ipairs(group.rows) do
+			table.insert(lines, (row_text(row, "", 110, now)))
+			for _, list in ipairs(row.lists) do
+				table.insert(lines, string.format("    %s: %s", list.key, list.text))
+			end
+		end
+	end
+	return lines
+end
+
 ---@class KcrewDashboardInput
 ---@field bot KcrewBot
 ---@field data KcrewDashboardData?
@@ -204,6 +285,116 @@ function M.build(input)
 		table.insert(view.marks, { lnum = lnum, group = group, col = from, end_col = from + #outcome.word })
 	end
 	local data, waiting = input.data, input.waiting
+	local function push_dim(line, col, action)
+		push(line, nil, action)
+		table.insert(view.marks, { lnum = #view.lines, group = "KcrewBotDim", col = col, end_col = #line })
+	end
+	---@param name string
+	---@param value any
+	---@param suffix string?
+	local function page_field(page, name, value, suffix)
+		local label = page.labels[name] or core.humanize(name)
+		local kind = core.page_kind(value)
+		local function head(text)
+			if suffix then
+				return push_dim(text .. " · " .. suffix, #text)
+			end
+			push(text)
+		end
+		if kind == "empty" then
+			return push_dim(label .. ": " .. (page.missing[name] and "not current" or "none"), #label + 2)
+		end
+		if kind == "scalar" then
+			return head(label .. ": " .. show(value, now, width))
+		end
+		if kind == "list" then
+			return head(label .. ": " .. format.truncate(
+				table.concat(
+					vim.tbl_map(function(item)
+						return show(item, now, 40)
+					end, value),
+					", "
+				),
+				width
+			))
+		end
+		if kind == "object" then
+			head(label)
+			local keys = vim.tbl_keys(value)
+			table.sort(keys)
+			for _, key in ipairs(keys) do
+				push(string.format("  %s: %s", key, show(value[key], now, width - #key - 4)))
+			end
+			return
+		end
+		local groups = core.page_groups(value)
+		local total = 0
+		for _, group in ipairs(groups) do
+			total = total + #group.rows
+		end
+		head(string.format("%s (%d)", label, total))
+		local shown = 0
+		for _, group in ipairs(groups) do
+			local room = MAX_ROWS - shown
+			if room > 0 then
+				local indent = "  "
+				if group.group then
+					push_dim("  " .. group.group, 0)
+					indent = "    "
+				end
+				for index, row in ipairs(group.rows) do
+					if index > room then
+						break
+					end
+					shown = shown + 1
+					local action = { kind = "row", label = label, row = row }
+					local line, from = row_text(row, indent, width, now)
+					push(line, nil, action)
+					if from then
+						table.insert(view.marks, { lnum = #view.lines, group = "KcrewBotDim", col = from, end_col = #line })
+					end
+					for _, list in ipairs(row.lists) do
+						push_dim(string.format("%s  %s: %s", indent, list.key, format.truncate(list.text, width - 12)), 0, action)
+					end
+				end
+			end
+		end
+		if total > shown then
+			push_dim(
+				string.format("  + %d more  (<CR>: list them)", total - shown),
+				0,
+				{ kind = "rows", label = label, groups = groups }
+			)
+		end
+	end
+	local function page_section()
+		local page = data and data.page
+		if not (data and (page or data.page_loading or data.page_error)) then
+			return
+		end
+		heading("work", "Page")
+		if data.page_error then
+			push("Unable to read the page: " .. data.page_error, "KcrewError")
+		end
+		if data.page_loading then
+			push("Loading the page…", "KcrewBotDim")
+		end
+		if not page then
+			return
+		end
+		for _, name in ipairs(page.order) do
+			local suffix
+			if page.missing[name] then
+				suffix = "not current"
+			elseif page.agentic[name] and page.written[name] then
+				suffix = "written " .. age(now, page.written[name])
+			end
+			page_field(page, name, page.fields[name], suffix)
+		end
+		if #page.order == 0 then
+			push("No field.", "KcrewBotDim")
+		end
+	end
 	local items = data and data.board and data.board.items or {}
 	push("# Dashboard · " .. input.bot.display, "KcrewHeader")
 	push("")
@@ -213,6 +404,10 @@ function M.build(input)
 		"KcrewBotDim"
 	)
 
+	local has_goal = data and data.goals and #data.goals.goals > 0
+	if data and not has_goal then
+		page_section()
+	end
 	if data then
 		heading("goal", "Goal")
 		if data.goals then
@@ -231,6 +426,10 @@ function M.build(input)
 			end
 		else
 			push("Unable to read the goals: " .. (data.goals_error or "no answer"), "KcrewError")
+		end
+
+		if has_goal then
+			page_section()
 		end
 
 		heading("busy", "In progress")
@@ -542,6 +741,12 @@ local function run_action(buf)
 	if action.kind == "url" then
 		return vim.ui.open(action.url)
 	end
+	if action.kind == "row" then
+		return require("kcrew.ui.info").show_lines(row_detail(action.row, os.time()), action.label)
+	end
+	if action.kind == "rows" then
+		return require("kcrew.ui.info").show_lines(rows_detail(action.groups, os.time()), action.label)
+	end
 	if action.kind == "artifact" then
 		return require("kcrew.ui.artifacts").open(action.slug)
 	end
@@ -576,7 +781,8 @@ function M.attach(buf, slug)
 			states[buf] = nil
 		end,
 	})
-	require("kcrew.ui.keys").attach(buf, {
+	local keys = require("kcrew.ui.keys")
+	local map = keys.attach(buf, {
 		refresh = function()
 			M.load(buf)
 		end,
@@ -587,6 +793,14 @@ function M.attach(buf, slug)
 			run_action(buf)
 		end,
 	})
+	map("go", function()
+		local action = state.view and state.view.actions[vim.fn.line(".")]
+		local url = keys.url_under_cursor() or (action and action.kind == "row" and action.row.url)
+		if url then
+			return vim.ui.open(url)
+		end
+		keys.open_bot_in_app(slug)
+	end, "open the URL of the row or under the cursor, else in the app")
 	M.load(buf)
 end
 

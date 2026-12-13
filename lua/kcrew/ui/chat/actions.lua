@@ -37,7 +37,7 @@ end
 
 local function open_ref()
 	if not require("kcrew.ui.keys").open_ref_under_cursor() then
-		notify("Chat", "No readable file reference under the cursor.", vim.log.levels.INFO)
+		notify("Chat", "No file under the cursor.", vim.log.levels.INFO)
 	end
 end
 

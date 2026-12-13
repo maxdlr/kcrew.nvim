@@ -82,6 +82,10 @@ end
 function M.fit(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		local box = float.is_float(win)
+		if not box and vim.api.nvim_win_get_config(win).relative ~= "" then
+			-- A float opened from the box shows the box buffer during its WinNew: it is not kcrew's (lazygit).
+			goto continue
+		end
 		if box then
 			float.place(win, vim.api.nvim_win_get_height(win))
 		end
@@ -96,6 +100,7 @@ function M.fit(buf)
 		elseif height ~= vim.api.nvim_win_get_height(win) then
 			vim.api.nvim_win_set_height(win, height)
 		end
+		::continue::
 	end
 end
 
@@ -676,15 +681,34 @@ function M.release(slug)
 	buffers[slug] = nil
 end
 
-vim.api.nvim_create_autocmd({ "WinResized", "WinScrolled", "VimResized", "WinNew", "TabEnter" }, {
-	group = vim.api.nvim_create_augroup("kcrew_input_fit", { clear = true }),
-	callback = function()
-		for _, win in ipairs(vim.api.nvim_list_wins()) do
-			local buf = vim.api.nvim_win_get_buf(win)
-			if M.identity(buf) then
-				M.fit(buf)
-			end
+local function fit_chats()
+	for _, win in ipairs(vim.api.nvim_list_wins()) do
+		local buf = vim.api.nvim_win_get_buf(win)
+		if M.identity(buf) then
+			M.fit(buf)
 		end
+	end
+end
+
+vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "WinNew", "TabEnter" }, {
+	group = vim.api.nvim_create_augroup("kcrew_input_fit", { clear = true }),
+	callback = fit_chats,
+})
+
+local scroll_fit_waits = false
+
+---Scrolling does not change a size: the boxes are fitted once for a burst of scrolls, after it.
+vim.api.nvim_create_autocmd("WinScrolled", {
+	group = vim.api.nvim_create_augroup("kcrew_input_fit_scroll", { clear = true }),
+	callback = function()
+		if scroll_fit_waits then
+			return
+		end
+		scroll_fit_waits = true
+		vim.schedule(function()
+			scroll_fit_waits = false
+			fit_chats()
+		end)
 	end,
 })
 

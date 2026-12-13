@@ -57,16 +57,75 @@ function M.mentions(line)
 	return found
 end
 
+local EXTENSIONS = {}
+for ext in
+	("lua md txt json jsonc toml yaml yml ts tsx js jsx mjs cjs py go rs sh zsh bash css scss html vim c h cpp hpp java rb sql lock conf ini"):gmatch(
+		"%S+"
+	)
+do
+	EXTENSIONS[ext] = true
+end
+
+---@param path string
+---@return boolean
+local function is_url(path)
+	return path:find("^%a[%w+.%-]*://") ~= nil or path:sub(1, 2) == "//"
+end
+
+---@param path string
+---@return boolean
+local function path_like(path)
+	if is_url(path) then
+		return false
+	end
+	if path:find("/", 1, true) or path:sub(1, 1) == "~" then
+		return path:find("%w") ~= nil
+	end
+	local extension = path:match("^[%w_%-]+.*%.(%a%w*)$")
+	return extension ~= nil and EXTENSIONS[extension:lower()] == true
+end
+
+---A file path under the cursor in any written form: absolute, `~`, `./`, relative with a `/` or a known extension, with
+---an optional `@`, an optional `:line`, `:line-line` or `:line:col`, inside backticks, quotes, parentheses or table pipes.
 ---@param line string
 ---@param col integer 1-based cursor column
 ---@return KcrewRef?
 function M.at(line, col)
-	for _, ref in ipairs(M.extract(line)) do
-		if col >= ref.col and col <= ref.end_col then
-			return ref
+	local position = 1
+	while true do
+		local start, finish = line:find("[^%s`'\"()<>|{},;]+", position)
+		if not start or start > col then
+			return nil
+		end
+		position = finish + 1
+		local token = line:sub(start, finish):gsub("[%.,;:!?%)%]]+$", "")
+		local last_col = start + #token - 1
+		if col <= last_col then
+			local prefix = token:sub(1, 1) == "@" and 1 or 0
+			local body = token:sub(prefix + 1)
+			local path, first, last = body:match("^(.-):(%d+)%-(%d+)$")
+			if not path then
+				path, first = body:match("^(.-):(%d+):%d+$")
+			end
+			if not path then
+				path, first = body:match("^(.-):(%d+)$")
+			end
+			local has_line = path ~= nil
+			path = path or body
+			local accepted = path_like(path) or (has_line and path:find("%w") ~= nil and not is_url(path))
+			if accepted then
+				local from = tonumber(first) or 0
+				return {
+					path = path,
+					first = from,
+					last = math.max(tonumber(last) or from, from),
+					col = start,
+					end_col = last_col,
+				}
+			end
+			return nil
 		end
 	end
-	return nil
 end
 
 ---@param path string

@@ -190,7 +190,29 @@ local function close(win)
 		if vim.api.nvim_buf_is_valid(indicator.buf) then
 			pcall(vim.api.nvim_buf_delete, indicator.buf, { force = true })
 		end
+		M.reserve(win)
 	end
+end
+
+---@param win integer Chat window
+---@return boolean Whether a strip of the chat window is drawn: the message box leaves room for it
+function M.shown(win)
+	return indicators[win] ~= nil
+end
+
+---Tells the message box that floats over a chat window to leave (or give back) the row of the indicator.
+---@param win integer Chat window
+function M.reserve(win)
+	if vim.api.nvim_win_is_valid(win) then
+		require("kcrew.ui.input.float").pad(vim.api.nvim_win_get_buf(win))
+	end
+end
+
+---@param win integer Chat window
+---@return integer Rows between the indicator and the bottom of the chat window: those the message box covers
+local function lift_of(win)
+	local box = require("kcrew.ui.input.float").of_chat(win)
+	return box and (vim.api.nvim_win_get_height(box) + 1) or 0
 end
 
 ---@param win integer Chat window
@@ -198,42 +220,42 @@ end
 ---@param group string
 local function show(win, text, group)
 	local width = vim.fn.strdisplaywidth(text)
+	local lift = lift_of(win)
 	local height = vim.api.nvim_win_get_height(win)
 	local available = vim.api.nvim_win_get_width(win)
-	if height < 3 or available < width + 2 then
+	if height < 3 + lift or available < width + 2 then
 		return close(win)
 	end
+	local config = {
+		relative = "win",
+		win = win,
+		row = height - 1 - lift,
+		col = available - width - 1,
+		width = width,
+		height = 1,
+	}
 	local indicator = indicators[win]
+	local created = false
 	if not indicator or not vim.api.nvim_win_is_valid(indicator.win) or not vim.api.nvim_buf_is_valid(indicator.buf) then
 		close(win)
 		local buf = vim.api.nvim_create_buf(false, true)
 		vim.bo[buf].bufhidden = "wipe"
-		local float = vim.api.nvim_open_win(buf, false, {
-			relative = "win",
-			win = win,
-			row = height - 1,
-			col = available - width - 1,
-			width = width,
-			height = 1,
-			style = "minimal",
-			focusable = false,
-			zindex = 40,
-			noautocmd = true,
-		})
+		local float = vim.api.nvim_open_win(
+			buf,
+			false,
+			vim.tbl_extend("force", config, { style = "minimal", focusable = false, zindex = 40, noautocmd = true })
+		)
 		indicator = { buf = buf, win = float }
 		indicators[win] = indicator
+		created = true
 	end
-	vim.api.nvim_win_set_config(indicator.win, {
-		relative = "win",
-		win = win,
-		row = height - 1,
-		col = available - width - 1,
-		width = width,
-		height = 1,
-	})
+	vim.api.nvim_win_set_config(indicator.win, config)
 	vim.api.nvim_buf_set_lines(indicator.buf, 0, -1, false, { text })
 	vim.api.nvim_buf_clear_namespace(indicator.buf, M.NAMESPACE, 0, -1)
 	vim.api.nvim_buf_set_extmark(indicator.buf, M.NAMESPACE, 0, 0, { end_col = #text, hl_group = group })
+	if created then
+		M.reserve(win)
+	end
 end
 
 ---@return boolean True when at least one chat shows an indicator

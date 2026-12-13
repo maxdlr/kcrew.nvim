@@ -104,15 +104,35 @@ function M.open_file(path, lnum)
 	end
 end
 
----Opens the file reference under the cursor, in the window the user came from when it is not a Kcrew buffer.
----@return boolean opened False when there is no readable file reference under the cursor
-function M.open_ref_under_cursor()
+---The file under the cursor: a reference written in any form (`refs.at`), else the `<cfile>` found like the native `gf`
+---does, with 'path' and 'suffixesadd'. A reference that resolve refuses is never retried through `<cfile>`.
+---@return string? path Absolute, existing
+---@return integer? lnum
+function M.file_under_cursor()
 	local ref = refs.at(vim.api.nvim_get_current_line(), vim.fn.col("."))
-	local path = ref and refs.resolve(ref.path, vim.fn.getcwd())
-	if not ref or not path then
+	if ref then
+		local path = refs.resolve(ref.path, vim.fn.getcwd())
+		return path, path and ref.first > 0 and ref.first or nil
+	end
+	local name = vim.fn.expand("<cfile>")
+	if name == "" or name:find("%c") or name:find("^%a[%w+.%-]*://") then
+		return nil
+	end
+	local found = vim.fn.findfile(vim.fs.normalize(name))
+	if type(found) ~= "string" or found == "" then
+		return nil
+	end
+	return vim.fn.fnamemodify(found, ":p")
+end
+
+---Opens the file under the cursor, never in the current Kcrew window.
+---@return boolean opened False when no existing file is under the cursor
+function M.open_ref_under_cursor()
+	local path, lnum = M.file_under_cursor()
+	if not path then
 		return false
 	end
-	M.open_file(path, ref.first)
+	M.open_file(path, lnum)
 	return true
 end
 
@@ -123,7 +143,7 @@ end
 ---@field extra table<string, { [1]: fun(), [2]: string }>? More keys: lhs = { fn, desc }
 
 ---The keys every Kcrew buffer shares: `q` closes, `R` refreshes, `<CR>` acts, `go` opens the URL under the cursor
----(else the buffer in the app), `gf` opens the file reference under the cursor (else the native `gf`).
+---(else the buffer in the app), `gf` opens the file under the cursor beside the chat (never inside a Kcrew buffer).
 ---@param buf integer
 ---@param spec KcrewBufferKeys
 ---@return fun(lhs: string, fn: fun(), desc: string) map The mapper, for the keys of this buffer only
@@ -145,12 +165,10 @@ function M.attach(buf, spec)
 		notify("Kcrew", "No URL under the cursor.", vim.log.levels.INFO)
 	end, "open the URL under the cursor, else in the app")
 	map("gf", function()
-		if not refs.at(vim.api.nvim_get_current_line(), vim.fn.col(".")) then
-			return "gf"
+		if not M.open_ref_under_cursor() then
+			notify("Kcrew", "No file under the cursor.", vim.log.levels.INFO)
 		end
-		vim.schedule(M.open_ref_under_cursor)
-		return ""
-	end, "open the file reference / goto file", true)
+	end, "open the file under the cursor")
 	if spec.act then
 		map("<CR>", spec.act, "act on the line")
 	end

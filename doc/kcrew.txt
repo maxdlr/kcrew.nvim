@@ -331,7 +331,8 @@ Keys in the chat (buffer-local):
   i a    write a message
   <C-c>  stop the turn           R       read again
   ]m [m  next / previous message ]b [b   next / previous bot
-  gf     open file:line (native gf when no reference is under the cursor)
+  gf     open the file under the cursor (path, `@path`, `~/path`, :line),
+         beside the chat; never inside it
   go     open the URL under the cursor, else the chat in the app
   q      close                   gx      native: opens the URL (not mapped)
   <CR> on a card: Apply (it shows the card, the app applies it) or Decline
@@ -529,6 +530,24 @@ Waiting on you (tool call, question, cards, work items that need you),
 Workstreams, Key results (a bar when the reading and the target are numbers)
 and Links. There is no Next section: no route that kcrew reads carries it.
 
+Page, right after Goal (first when the bot has no goal), shows the fields of
+the bot's own Dashboard page in the app, read from `GET
+/api/members/{slug}/dashboard` (owner only; reading it arms the live page, as
+opening the tab does). Nothing here is specific to a bot: a scalar is
+`label: value`; an object is indented `key: value` lines; an array of objects
+(or a map of objects, one row per key) is one line per row: id (`number`, `id`
+or `key`), title (`title`, `name`, `label`, `key`, `text`, `task`, `subject`,
+else the first short string), up to 4 tags (booleans as `on`/`off`, or the key
+name when true; one-word strings; small integers), a bar for a percentage
+(`rollout`, `pct`, `progress`), and the age of `updated`/`*_at`. Rows group by
+`group`, follow `order`, and stop after 10 (`+ N more`, <CR> lists them). Lists
+inside a row (`failing`) are a dim line. <CR> on a row opens all its keys in
+the info float; `go` opens its `url`. Fields the bot writes show `written 3 h
+ago`; a field with no current value shows `not current`. The labels of the
+model of the page win over the name of the field. The page is read with the
+rest, never waits for it (`Loading the page…`), and a bot without a page of
+its own shows no Page section.
+
 Workstreams shows the ledger of the bot's chat with a bar
 `[#######---] 7/10 closed` (items closed with their work delivered, over all
 items), then the 5 newest items, one line each: glyph, title, state word, age.
@@ -597,6 +616,11 @@ long form in its activity line, on one line:
 >
     ⠋ 2 running  fixes cleanup: Run tests 1m12s | research: thinking 20s
 <
+With the message box floating over the chat, the line sits on the row just
+above the box, and the chat keeps one more row free under its last line.
+A chat that is long to draw again (older than the window, a new width) keeps
+what it showed and says `Loading…` at the right of its first visible line; the
+cursor and the windows stay free meanwhile.
 Each conversation shows its title, its step (the tool that runs, `writing`,
 the status the bot gives, `needs approval`, `needs your answer`) and the time
 since its turn began; what is not known is left out. The line fits the width
