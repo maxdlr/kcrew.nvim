@@ -110,4 +110,92 @@ describe("kcrew.ui.keys", function()
 		vim.api.nvim_feedkeys("q", "x", false)
 		assert.is_false(vim.api.nvim_buf_is_loaded(buf))
 	end)
+
+	describe("with prs.nvim", function()
+		local PR = "https://github.com/acme/app/pull/12"
+		local opened, shown
+
+		---@param lines string[]
+		---@param spec table?
+		---@return integer buf
+		local function pr_buffer(lines, spec)
+			local buf = vim.api.nvim_create_buf(false, true)
+			vim.api.nvim_set_current_buf(buf)
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+			keys.attach(buf, spec or {})
+			return buf
+		end
+
+		before_each(function()
+			opened, shown = {}, {}
+			package.loaded["prs.hover"] = {
+				parse_url = function(url)
+					local repo, number = url:match("^https?://[^/]+/([^/]+/[^/]+)/pull/(%d+)")
+					return repo, tonumber(number)
+				end,
+				show = function(repo, number)
+					table.insert(shown, { repo, number })
+				end,
+			}
+			package.loaded["prs.view"] = {
+				open = function(repo, number, opts)
+					table.insert(opened, { repo = repo, number = number, split = opts.split })
+				end,
+			}
+		end)
+
+		after_each(function()
+			package.loaded["prs.hover"] = nil
+			package.loaded["prs.view"] = nil
+		end)
+
+		it("opens the PR under the cursor with gb in a split", function()
+			pr_buffer({ "see " .. PR .. " here" })
+			vim.api.nvim_win_set_cursor(0, { 1, 8 })
+			vim.api.nvim_feedkeys("gb", "x", false)
+			assert.are.same({ { repo = "acme/app", number = 12, split = true } }, opened)
+		end)
+
+		it("says so on gb when the link is not a PR", function()
+			pr_buffer({ "see https://example.com/a here" })
+			vim.api.nvim_win_set_cursor(0, { 1, 8 })
+			local notified, restore = helpers.capture_notifications()
+			vim.api.nvim_feedkeys("gb", "x", false)
+			restore()
+			assert.are.same({}, opened)
+			assert.are.equal(1, #notified)
+		end)
+
+		it("prefers the URL of the line over a truncated one under the cursor", function()
+			pr_buffer({ "PR #12 https://github.com/acme/app/pu…" }, {
+				url = function()
+					return PR
+				end,
+			})
+			vim.api.nvim_win_set_cursor(0, { 1, 10 })
+			vim.api.nvim_feedkeys("gb", "x", false)
+			assert.are.equal(12, opened[1].number)
+		end)
+
+		it("previews the PR with K", function()
+			pr_buffer({ "see " .. PR .. " here" })
+			vim.api.nvim_win_set_cursor(0, { 1, 8 })
+			vim.api.nvim_feedkeys("K", "x", false)
+			vim.wait(200, function()
+				return #shown > 0
+			end)
+			assert.are.same({ { "acme/app", 12 } }, shown)
+		end)
+
+		it("maps neither gb nor K without prs.nvim", function()
+			package.loaded["prs.hover"] = nil
+			package.preload["prs.hover"] = function()
+				error("prs.nvim is not installed")
+			end
+			local buf = pr_buffer({ "plain" })
+			package.preload["prs.hover"] = nil
+			assert.is_nil(mapped(buf).gb)
+			assert.is_nil(mapped(buf).K)
+		end)
+	end)
 end)

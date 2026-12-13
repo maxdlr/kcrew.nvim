@@ -377,6 +377,86 @@ describe("kcrew.ui.input floating over its chat window", function()
 		end)
 	end)
 
+	describe("entry mode", function()
+		---Presses the keys and reads the mode they leave, before `feedkeys` with `x` ends Insert mode.
+		---@param keys_ string
+		---@return string
+		local function mode_after(keys_)
+			vim.api.nvim_feedkeys(vim.keycode(keys_ .. "<Cmd>let g:kcrew_mode = mode()<CR>"), "mx", false)
+			return vim.g.kcrew_mode
+		end
+
+		it("starts Insert in the box and keeps Normal in the chat, whichever way they are entered", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			assert.are.equal("n", mode_after("<C-k>"))
+			assert.are.equal(chat_win, vim.api.nvim_get_current_win())
+			assert.are.equal("i", mode_after("<C-j>"))
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+			assert.are.equal("n", mode_after("<C-k>"))
+			assert.are.equal("i", mode_after("<Cmd>wincmd w<CR>"))
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+		end)
+
+		it("puts the chat in Normal mode when it is entered from Insert mode", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			assert.are.equal("n", mode_after("i<Cmd>wincmd w<CR>"))
+			assert.are.equal(chat_win, vim.api.nvim_get_current_win())
+		end)
+
+		it("gives the box back in Normal mode when a menu returns the focus there", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			_G.kcrew_origin = require("kcrew.ui.focus").capture()
+			vim.api.nvim_set_current_win(chat_win)
+			local mode = mode_after("<Cmd>lua require('kcrew.ui.focus').restore(_G.kcrew_origin)<CR>")
+			_G.kcrew_origin = nil
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+			assert.are.equal("n", mode)
+		end)
+	end)
+
+	describe("scrolling the chat from the box", function()
+		---@param chat_win integer
+		---@return integer
+		local function topline(chat_win)
+			return vim.fn.getwininfo(chat_win)[1].topline
+		end
+
+		it("scrolls with PageUp and PageDown in both modes, the cursor staying in the box", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			local bottom = topline(chat_win)
+			press("i<PageUp>")
+			support.wait(function()
+				return topline(chat_win) < bottom
+			end)
+			local scrolled = topline(chat_win)
+			vim.cmd.stopinsert()
+			press("<PageDown>")
+			support.wait(function()
+				return topline(chat_win) > scrolled
+			end)
+			assert.are.equal(box, vim.api.nvim_get_current_win())
+		end)
+
+		it("leaves PageUp and PageDown of the chat to the user's own keys", function()
+			local chat_win = open_chat("mate")
+			local chat_buf = vim.api.nvim_win_get_buf(chat_win)
+			local found = {}
+			for _, map in ipairs(vim.api.nvim_buf_get_keymap(chat_buf, "n")) do
+				found[map.lhs] = true
+			end
+			assert.is_nil(found["<PageUp>"])
+			assert.is_nil(found["<PageDown>"])
+		end)
+	end)
+
 	describe("with input.layout = split", function()
 		it("keeps the box as a split under the chat", function()
 			require("kcrew.config").setup({ input = { layout = "split" } })

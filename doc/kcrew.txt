@@ -291,7 +291,8 @@ allow, close a conversation) ask first, with the cursor on Cancel.
                 O Open in the app, f File reference, y Copy block, Y
                 Scratch, c Copy message, Q References, w Write, F Fork,
                 S Search, R Rename, M Model, C Close, d Dashboard, I Inspect,
-                Z Clean context, n ] [ m as above
+                Z Clean context, b Open the pull request, P Preview the
+                pull request, n ] [ m as above
   Bot menu      O app, d Dashboard, A Artifacts, I Inspect, y Copy the slug
   Inspect       b briefing, r rules, o goals, a activity
 
@@ -334,6 +335,10 @@ Keys in the chat (buffer-local):
   gf     open the file under the cursor (path, `@path`, `~/path`, :line),
          beside the chat; never inside it
   go     open the URL under the cursor, else the chat in the app
+  gb     open the GitHub pull request under the cursor in prs.nvim,
+         beside the chat
+  K      preview the GitHub pull request under the cursor, else native K
+         (gb and K are mapped only when prs.nvim is installed)
   q      close                   gx      native: opens the URL (not mapped)
   <CR> on a card: Apply (it shows the card, the app applies it) or Decline
 
@@ -373,7 +378,10 @@ idle), `q` closes (the draft is kept). In Normal mode, <Up> on the first line
 shows the previous message you sent to this bot (again for older ones), <Down>
 on the last line goes back toward the newest and then to the draft you had
 before. Typing in a recalled message makes it your draft; leaving the box ends
-the browsing. Elsewhere in the text the arrows move the cursor.
+the browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
+<PageDown> scroll the chat by half a screen, in Insert and Normal mode,
+without leaving the box. Entering the box puts you in Insert mode; going back
+to the chat puts you in Normal mode.
 
                                                           *kcrew-input-float*
 With `input.layout = "float"` (default) the message box is a floating window
@@ -566,7 +574,8 @@ chat of the bot: a bot that does not conduct work from its own chat has none,
 and the page says so.
 
 `R` reads again, `go` opens the URL under the cursor, else the bot in the
-app, `q` closes, <CR> opens the
+app, `gb` and `K` open and preview the pull request under the cursor (on a
+`PR #n` line, the exact URL of that line), `q` closes, <CR> opens the
 line: a tool call, question, card or work item that waits for you opens the
 chat of the bot (<CR> there); a URL opens in the browser; an
 artifact opens |kcrew-artifacts|; a file opens in the window, unless it

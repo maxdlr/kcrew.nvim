@@ -444,6 +444,27 @@ describe("kcrew.ui.dashboard", function()
 			assert.are.equal("weekly-report", artifact)
 		end)
 
+		it("opens the PR of the line in a prs.nvim buffer with gb", function()
+			local opened = {}
+			package.loaded["prs.hover"] = {
+				parse_url = function(url)
+					local number = url:match("/pr/(%d+)$")
+					return number and "acme/app" or nil, tonumber(number)
+				end,
+			}
+			package.loaded["prs.view"] = {
+				open = function(repo, number, opts)
+					table.insert(opened, { repo, number, opts.split })
+				end,
+			}
+			local buf = open()
+			cursor_on(buf, "PR #12")
+			vim.api.nvim_feedkeys("gb", "x", false)
+			package.loaded["prs.hover"] = nil
+			package.loaded["prs.view"] = nil
+			assert.are.same({ { "acme/app", 12, true } }, opened)
+		end)
+
 		it("says there is nothing to open on a line without a link", function()
 			local buf = open()
 			vim.api.nvim_win_set_cursor(0, { 1, 0 })

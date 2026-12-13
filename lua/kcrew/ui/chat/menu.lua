@@ -63,6 +63,7 @@ function M.open(buf, origin)
 		message = message and message.role or nil,
 		block = block ~= nil,
 		ref = require("kcrew.ui.keys").file_under_cursor() ~= nil,
+		pr = require("kcrew.ui.keys").pr_under_cursor() ~= nil,
 		refs = has_references(lines, span),
 		older = chats.can_load_more(chat),
 		tool = message ~= nil and message.role == "tool" and message.tool ~= nil,
@@ -94,6 +95,19 @@ function M.open(buf, origin)
 			require("kcrew.ui.chat").stop(slug)
 		end,
 		open_ref = open_ref,
+		open_pr = function()
+			local keys = require("kcrew.ui.keys")
+			local repo, number = keys.pr_under_cursor()
+			if repo and number then
+				keys.open_pr(repo, number)
+			end
+		end,
+		preview_pr = function()
+			local repo, number = require("kcrew.ui.keys").pr_under_cursor()
+			if repo and number then
+				require("kcrew.github").show(repo, number)
+			end
+		end,
 		copy_block = function()
 			copy(table.concat(vim.list_slice(lines, block.first, block.last), "\n"), "the code block")
 		end,

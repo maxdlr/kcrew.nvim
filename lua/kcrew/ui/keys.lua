@@ -1,3 +1,4 @@
+local github = require("kcrew.github")
 local notify = require("kcrew.notify").notify
 local refs = require("kcrew.ui.refs")
 
@@ -75,6 +76,29 @@ local function chat_window()
 	end
 end
 
+---@param url_fn (fun(): string?)? The URL of the line when the text does not hold it in full
+---@return string? repo owner/name of the GitHub pull request under the cursor, nil without one or without prs.nvim
+---@return integer? number
+function M.pr_under_cursor(url_fn)
+	if not github.available() then
+		return nil
+	end
+	return github.parse((url_fn and url_fn()) or M.url_under_cursor())
+end
+
+---Opens a pull request in prs.nvim beside the chat: a float (the info view, the message box) cannot be split.
+---@param repo string
+---@param number integer
+function M.open_pr(repo, number)
+	require("kcrew.ui.info").close()
+	local win = chat_window() or vim.api.nvim_get_current_win()
+	if vim.api.nvim_win_get_config(win).relative ~= "" then
+		return notify("Kcrew", "No window to open the pull request beside.", vim.log.levels.INFO)
+	end
+	vim.api.nvim_set_current_win(win)
+	github.open(repo, number)
+end
+
 ---Opens a file: in the window that already shows it, in any tab; else in a vertical split to the right of the chat
 ---window, never in the chat nor in its box; else (no chat in sight) in the window the user came from when it is not
 ---a Kcrew buffer. The informational float, if the file is opened from it, closes first.
@@ -140,10 +164,12 @@ end
 ---@field refresh fun()? `R`
 ---@field open_in_app fun()? `go` when no URL is under the cursor
 ---@field act fun()? `<CR>`
+---@field url (fun(): string?)? The URL of the line when the text does not hold it in full: tried before the one under the cursor by `gb` and `K`
 ---@field extra table<string, { [1]: fun(), [2]: string }>? More keys: lhs = { fn, desc }
 
 ---The keys every Kcrew buffer shares: `q` closes, `R` refreshes, `<CR>` acts, `go` opens the URL under the cursor
 ---(else the buffer in the app), `gf` opens the file under the cursor beside the chat (never inside a Kcrew buffer).
+---With prs.nvim installed, `gb` opens the pull request under the cursor in a prs.nvim buffer and `K` previews it.
 ---@param buf integer
 ---@param spec KcrewBufferKeys
 ---@return fun(lhs: string, fn: fun(), desc: string) map The mapper, for the keys of this buffer only
@@ -169,6 +195,25 @@ function M.attach(buf, spec)
 			notify("Kcrew", "No file under the cursor.", vim.log.levels.INFO)
 		end
 	end, "open the file under the cursor")
+	if github.available() then
+		map("gb", function()
+			local repo, number = M.pr_under_cursor(spec.url)
+			if not repo or not number then
+				return notify("Kcrew", "No GitHub PR link under the cursor.", vim.log.levels.INFO)
+			end
+			M.open_pr(repo, number)
+		end, "open the linked GitHub PR in a prs.nvim buffer")
+		map("K", function()
+			local repo, number = M.pr_under_cursor(spec.url)
+			if not repo or not number then
+				return "K"
+			end
+			vim.schedule(function()
+				github.show(repo, number)
+			end)
+			return ""
+		end, "show the linked GitHub PR, else the keyword lookup", true)
+	end
 	if spec.act then
 		map("<CR>", spec.act, "act on the line")
 	end

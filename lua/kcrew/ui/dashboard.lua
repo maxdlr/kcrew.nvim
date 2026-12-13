@@ -792,6 +792,13 @@ function M.attach(buf, slug)
 		act = function()
 			run_action(buf)
 		end,
+		url = function()
+			local action = state.view and state.view.actions[vim.fn.line(".")]
+			if action and action.kind == "url" then
+				return action.url
+			end
+			return action and action.kind == "row" and action.row.url or nil
+		end,
 	})
 	map("go", function()
 		local action = state.view and state.view.actions[vim.fn.line(".")]

@@ -774,6 +774,9 @@ function M.attach(buf, slug)
 		group = group,
 		buffer = buf,
 		callback = function()
+			if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" and not require("kcrew.ui.focus").is_restoring() then
+				vim.cmd.stopinsert()
+			end
 			if view_of(buf) and view_of(buf).rendered then
 				M.reload(buf)
 				chats.mark_read(slug)

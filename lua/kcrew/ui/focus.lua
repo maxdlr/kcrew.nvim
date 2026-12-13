@@ -11,6 +11,15 @@ local M = {}
 ---@type KcrewFocus?
 local inherited
 
+local restoring = false
+
+---True while `restore_place` moves the focus back: entering a window then is not a move of the user, so no
+---window picks a mode for them (`restore_mode` puts theirs back).
+---@return boolean
+function M.is_restoring()
+	return restoring
+end
+
 ---@return KcrewFocus
 local function snapshot()
 	local win = vim.api.nvim_get_current_win()
@@ -56,7 +65,12 @@ function M.restore_place(focus)
 		return false
 	end
 	if vim.api.nvim_get_current_win() ~= focus.win then
-		vim.api.nvim_set_current_win(focus.win)
+		restoring = true
+		local ok, err = pcall(vim.api.nvim_set_current_win, focus.win)
+		restoring = false
+		if not ok then
+			error(err, 0)
+		end
 	end
 	if vim.api.nvim_win_get_buf(focus.win) == focus.buf and vim.api.nvim_buf_get_changedtick(focus.buf) == focus.tick then
 		put_cursor(focus.win, focus.cursor)

@@ -366,7 +366,19 @@ local function plain_escape()
 	global_key("<Esc>", function() end)
 end
 
----@param buf integer
+---Scrolls the chat an input window answers by half a screen, the cursor of the input staying where it is.
+---@param win integer Input window
+---@param direction 1|-1 1 scrolls down, -1 up
+local function scroll_chat(win, direction)
+	local chat_win = vim.api.nvim_win_is_valid(win) and vim.w[win].kcrew_chat_win
+	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
+		return
+	end
+	vim.api.nvim_win_call(chat_win, function()
+		pcall(vim.cmd.normal, { args = { vim.keycode(direction == 1 and "<C-d>" or "<C-u>") }, bang = true })
+	end)
+end
+
 local function keymaps(buf)
 	local function map(modes, lhs, fn, desc)
 		vim.keymap.set(modes, lhs, fn, { buffer = buf, silent = true, noremap = true, desc = "Kcrew: " .. desc })
@@ -380,6 +392,24 @@ local function keymaps(buf)
 				move(key)
 			end, "move to the " .. name .. " window")
 		end
+	end
+	for lhs, direction in pairs({ ["<PageDown>"] = 1, ["<PageUp>"] = -1 }) do
+		vim.keymap.set({ "n", "i" }, lhs, function()
+			if vim.fn.pumvisible() == 1 then
+				return lhs
+			end
+			local win = vim.api.nvim_get_current_win()
+			vim.schedule(function()
+				scroll_chat(win, direction)
+			end)
+			return ""
+		end, {
+			buffer = buf,
+			silent = true,
+			expr = true,
+			noremap = true,
+			desc = "Kcrew: scroll the chat, the cursor staying here",
+		})
 	end
 	map({ "n", "i" }, "<C-CR>", send, "send the message")
 	map({ "n", "i" }, "<C-s>", send, "send the message")
@@ -555,6 +585,17 @@ local function buffer_for(slug)
 		buffer = buf,
 		callback = function()
 			browsing[buf] = nil
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufEnter", {
+		group = group,
+		buffer = buf,
+		callback = function()
+			if require("kcrew.ui.focus").is_restoring() or vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
+				return
+			end
+			local line = vim.api.nvim_get_current_line()
+			vim.cmd(vim.api.nvim_win_get_cursor(0)[2] >= #line and "startinsert!" or "startinsert")
 		end,
 	})
 	vim.api.nvim_create_autocmd({ "TextChangedI", "TextChangedP" }, {

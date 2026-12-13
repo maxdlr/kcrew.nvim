@@ -229,6 +229,7 @@ end
 ---@field message string? Role of the message under the cursor
 ---@field block boolean The cursor is in a code block
 ---@field ref boolean The cursor is on a readable file reference
+---@field pr boolean? The cursor is on a GitHub pull request link and prs.nvim is installed
 ---@field refs boolean The message under the cursor mentions file references
 ---@field older boolean? Older messages are hidden and some can still be shown
 ---@field conversation boolean The chat is a conversation of its own, not a bot's DM
@@ -246,6 +247,8 @@ end
 ---@field options fun()
 ---@field stop fun()
 ---@field open_ref fun()
+---@field open_pr fun()?
+---@field preview_pr fun()?
 ---@field copy_block fun()
 ---@field scratch fun()
 ---@field tool_detail fun()
@@ -307,6 +310,10 @@ function M.chat_items(ctx, act)
 	end
 	if ctx.ref then
 		add(cursor, "Open the file reference", "gf", act.open_ref, "ref", "f")
+	end
+	if ctx.pr then
+		add(cursor, "Open the pull request in prs.nvim", "gb", act.open_pr, "ref", "b")
+		add(cursor, "Preview the pull request", "K", act.preview_pr, "details", "P")
 	end
 	if ctx.block then
 		add(cursor, "Copy the code block", nil, act.copy_block, "copy", "y")
