@@ -14,6 +14,8 @@ local UNKNOWN_WIDTH = 80
 ---@field end_col integer
 ---@field group string
 ---@field priority integer?
+---@field end_lnum integer? 1-based line where the highlight ends (at `end_col`), for a mark over several lines
+---@field hl_eol boolean? Continue the highlight to the right edge of the window
 
 ---@class KcrewSpan
 ---@field id string
@@ -188,6 +190,63 @@ local function mark_mentions(builder, lnum)
 	end
 end
 
+---Over the treesitter highlights (100), under the file references.
+local CODE_BLOCK_PRIORITY = 110
+local CODE_INLINE_PRIORITY = 120
+
+---Paints the inline code of a line, backticks included: a run of n backticks closes with the next run of n.
+---@param builder KcrewBuilder
+---@param lnum integer
+local function mark_inline_code(builder, lnum)
+	local line, position = builder.lines[lnum], 1
+	while true do
+		local open_first, open_last = line:find("`+", position)
+		if not open_first then
+			return
+		end
+		local length, search, closed = open_last - open_first + 1, open_last + 1, nil
+		while not closed do
+			local close_first, close_last = line:find("`+", search)
+			if not close_first then
+				break
+			end
+			if close_last - close_first + 1 == length then
+				closed = close_last
+			end
+			search = close_last + 1
+		end
+		if not closed then
+			position = open_last + 1
+		else
+			table.insert(builder.marks, {
+				lnum = lnum,
+				col = open_first - 1,
+				end_col = closed,
+				group = "KcrewCodeInline",
+				priority = CODE_INLINE_PRIORITY,
+			})
+			position = closed + 1
+		end
+	end
+end
+
+---Paints a fenced block, fences included, to the right edge. It starts at the first column of the text, so the
+---virtual margin of the bubbles stays unpainted.
+---@param builder KcrewBuilder
+---@param first integer 1-based line of the opening fence
+---@param last integer 1-based last line of the block
+local function mark_code_block(builder, first, last)
+	table.insert(builder.marks, {
+		lnum = first,
+		col = 0,
+		end_lnum = last + 1,
+		end_col = 0,
+		group = "KcrewCodeBlock",
+		priority = CODE_BLOCK_PRIORITY,
+		hl_eol = true,
+	})
+end
+
 ---A tool call is one line: its title and whether it is done. The input and output are read in the detail window.
 ---@param builder KcrewBuilder
 ---@param tool KcrewToolCall
@@ -291,19 +350,31 @@ local function push_message(message, opts, now, builder)
 			body = markdown.align_tables(body)
 		end
 		local first = #builder.lines + 1
+		local block_first
 		for _, line in ipairs(body) do
-			if bubble then
-				for _, piece in ipairs(wrap(line, bubble.width - bubble.margin)) do
-					local lnum = push(builder, piece)
-					if piece ~= "" then
-						table.insert(builder.pads, { lnum = lnum, cols = bubble.margin })
-					end
-					mark_mentions(builder, lnum)
+			local is_fence = line:match("^%s*```") ~= nil
+			if is_fence and not block_first then
+				block_first = #builder.lines + 1
+			end
+			local pieces = bubble and wrap(line, bubble.width - bubble.margin)
+				or { (role == "user" and line ~= "") and ("  " .. line) or line }
+			for _, piece in ipairs(pieces) do
+				local lnum = push(builder, piece)
+				if bubble and piece ~= "" then
+					table.insert(builder.pads, { lnum = lnum, cols = bubble.margin })
 				end
-			else
-				local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+				if not block_first then
+					mark_inline_code(builder, lnum)
+				end
 				mark_mentions(builder, lnum)
 			end
+			if is_fence and block_first and block_first <= #builder.lines - #pieces then
+				mark_code_block(builder, block_first, #builder.lines)
+				block_first = nil
+			end
+		end
+		if block_first then
+			mark_code_block(builder, block_first, #builder.lines)
 		end
 		if markdown_body then
 			table.insert(builder.markdown, { first = first, last = #builder.lines })

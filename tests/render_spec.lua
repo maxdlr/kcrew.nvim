@@ -204,6 +204,58 @@ describe("kcrew.ui.render", function()
 		end)
 	end)
 
+	describe("code highlights", function()
+		---@param out KcrewRendered
+		---@param group string
+		local function of(out, group)
+			return vim.tbl_filter(function(mark)
+				return mark.group == group
+			end, out.marks)
+		end
+
+		local text = "use `go` and ``a`b``\n```lua\nlocal x = `y`\n\n```\nafter `z`"
+
+		it("paints a fenced block, fences and empty lines included, and inline code with another group", function()
+			local out = build({ message({ role = "assistant", raw_role = "assistant", text = text }) })
+			local block, inline = of(out, "KcrewCodeBlock"), of(out, "KcrewCodeInline")
+			assert.are.equal(1, #block)
+			assert.are.same(
+				{ 3, 0, 7, 0, true },
+				{ block[1].lnum, block[1].col, block[1].end_lnum, block[1].end_col, block[1].hl_eol }
+			)
+			assert.is_true(block[1].priority > 100 and block[1].priority < 200)
+			assert.are.same({ 2, 4, 2, 13 }, { inline[1].lnum, inline[1].col, inline[2].lnum, inline[2].col })
+			assert.are.same({ 8, 7 }, { inline[1].end_col, inline[2].end_col - inline[2].col })
+			assert.are.equal(3, #inline)
+			assert.are.equal(7, inline[3].lnum)
+			assert.are_not.equal(block[1].group, inline[1].group)
+		end)
+
+		it("does not paint inline code inside a block, and paints your messages too", function()
+			local out = build({ message({ role = "user", text = text }) })
+			for _, mark in ipairs(of(out, "KcrewCodeInline")) do
+				assert.is_false(mark.lnum >= 3 and mark.lnum <= 6)
+			end
+			assert.are.equal(1, #of(out, "KcrewCodeBlock"))
+		end)
+
+		it("closes an unfinished block at the last line", function()
+			local out = build({ message({ role = "assistant", raw_role = "assistant", text = "```lua\nx" }) })
+			local block = of(out, "KcrewCodeBlock")[1]
+			assert.are.same({ 2, 4 }, { block.lnum, block.end_lnum })
+		end)
+
+		it("starts at the text, never at the margin of the bubbles", function()
+			local out = render.build({ message({ role = "user", text = "```\nabc\n```" }) }, {
+				bot_name = "Mate",
+				now = NOW,
+				bubble = { width = 40, margin = 10 },
+			})
+			assert.are.equal(4, #out.pads)
+			assert.are.equal(0, of(out, "KcrewCodeBlock")[1].col)
+		end)
+	end)
+
 	describe("pending decisions", function()
 		it("shows the approval block after the messages, with the keys", function()
 			local out = render.build({ message({ text = "hi" }) }, {

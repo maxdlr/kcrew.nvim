@@ -16,7 +16,10 @@ describe("doc/kcrew.txt", function()
 	end)
 
 	it("documents every highlight group", function()
-		for name in pairs(require("kcrew.ui.highlights").LINKS) do
+		local highlights = require("kcrew.ui.highlights")
+		local names = vim.tbl_keys(highlights.LINKS)
+		vim.list_extend(names, highlights.DERIVED)
+		for _, name in ipairs(names) do
 			assert.is_truthy(doc:find("`" .. name .. "`", 1, true), "the help does not mention " .. name)
 		end
 	end)

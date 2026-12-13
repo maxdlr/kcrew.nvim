@@ -561,6 +561,14 @@ older answers, link to `Comment`), `KcrewBotIdle`, `KcrewBotBusy`,
 `@path:12-30` references, in the message box and in the messages of a chat.
 The `@` must start the line or follow a space, as for the completion.
 
+`KcrewCodeBlock` paints the lines of a fenced block (fences included, to the
+right edge, not the left margin of your messages in the bubbles layout): its
+background comes from `ColorColumn`, else `CursorLine`, else `NormalFloat`,
+and the language colors stay. `KcrewCodeInline` paints `inline code` with the
+color of `String` on a faint `Visual` background. Both are computed when the
+colorscheme loads, so they differ in most colorschemes; set them yourself to
+change that. They win over the treesitter groups in the chat buffer only.
+
 The bots and chats pickers show a preview of the item under the cursor: its
 state and the last messages of the chat when it was already read in this
 session, else the last message the gateway listed. Opening a preview never

@@ -129,6 +129,22 @@ describe("kcrew.ui.bots", function()
 			end
 		end)
 
+		it("derives the code groups, different from each other, and lets the user override them", function()
+			vim.api.nvim_set_hl(0, "ColorColumn", { bg = 0x303030 })
+			vim.api.nvim_set_hl(0, "String", { fg = 0x00ff00 })
+			vim.api.nvim_set_hl(0, "Normal", { bg = 0x101010 })
+			vim.api.nvim_set_hl(0, "Visual", { bg = 0x404060 })
+			local derived = highlights.derive()
+			local block, inline = derived.KcrewCodeBlock, derived.KcrewCodeInline
+			assert.are.equal(0x303030, block.bg)
+			assert.are.equal(0x00ff00, inline.fg)
+			assert.is_truthy(inline.bg)
+			assert.are_not.equal(block.bg, inline.bg)
+			vim.api.nvim_set_hl(0, "KcrewCodeInline", { fg = 0x123456 })
+			highlights.setup()
+			assert.are.equal(0x123456, vim.api.nvim_get_hl(0, { name = "KcrewCodeInline" }).fg)
+		end)
+
 		it("keeps a colour the user already chose", function()
 			vim.api.nvim_set_hl(0, "KcrewBotBusy", { fg = "#123456" })
 			highlights.setup()

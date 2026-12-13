@@ -36,9 +36,56 @@ local BY_STATE = {
 	question = "KcrewBotQuestion",
 }
 
+---@type string[] Groups whose default colors are computed from the colorscheme, not linked
+M.DERIVED = { "KcrewCodeBlock", "KcrewCodeInline" }
+
+---@param name string
+---@return vim.api.keyset.get_hl_info
+local function resolved(name)
+	return vim.api.nvim_get_hl(0, { name = name, link = false })
+end
+
+---@param from integer
+---@param to integer
+---@param ratio number Share of `to`
+---@return integer
+local function mix(from, to, ratio)
+	local rgb = 0
+	for shift = 16, 0, -8 do
+		local a, b = bit.band(bit.rshift(from, shift), 0xff), bit.band(bit.rshift(to, shift), 0xff)
+		rgb = rgb + bit.lshift(math.floor(a + (b - a) * ratio + 0.5), shift)
+	end
+	return rgb
+end
+
+---Block: the background of the first of these groups that has one. Inline code: the color of strings on a faint
+---`Visual` background, so the two never look alike. Foreground of blocks is left to the treesitter language.
+---@return table<string, vim.api.keyset.highlight>
+function M.derive()
+	local block = { link = "ColorColumn" }
+	for _, name in ipairs({ "ColorColumn", "CursorLine", "NormalFloat" }) do
+		local bg = resolved(name).bg
+		if bg then
+			block = { bg = bg }
+			break
+		end
+	end
+	local inline = { fg = resolved("String").fg or resolved("Special").fg }
+	local visual, normal = resolved("Visual").bg, resolved("Normal").bg
+	inline.bg = visual and (normal and mix(normal, visual, 0.5) or visual) or nil
+	if not inline.fg and not inline.bg then
+		inline = { link = "Special" }
+	end
+	return { KcrewCodeBlock = block, KcrewCodeInline = inline }
+end
+
 local function define()
 	for name, link in pairs(M.LINKS) do
 		vim.api.nvim_set_hl(0, name, { link = link, default = true })
+	end
+	for name, spec in pairs(M.derive()) do
+		spec.default = true
+		vim.api.nvim_set_hl(0, name, spec)
 	end
 end
 

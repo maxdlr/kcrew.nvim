@@ -260,9 +260,12 @@ function M.render(buf)
 	vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
 	for _, mark in ipairs(rendered.marks) do
 		vim.api.nvim_buf_set_extmark(buf, M.NAMESPACE, mark.lnum - 1, mark.col, {
+			end_row = mark.end_lnum and (mark.end_lnum - 1) or nil,
 			end_col = mark.end_col,
 			hl_group = mark.group,
+			hl_eol = mark.hl_eol,
 			priority = mark.priority,
+			strict = mark.end_lnum == nil,
 		})
 	end
 	vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, 0, -1)
