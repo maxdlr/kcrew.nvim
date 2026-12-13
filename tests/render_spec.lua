@@ -245,13 +245,8 @@ describe("kcrew.ui.render", function()
 			assert.are.same({ 2, 4 }, { block.lnum, block.end_lnum })
 		end)
 
-		it("starts at the text, never at the margin of the bubbles", function()
-			local out = render.build({ message({ role = "user", text = "```\nabc\n```" }) }, {
-				bot_name = "Mate",
-				now = NOW,
-				bubble = { width = 40, margin = 10 },
-			})
-			assert.are.equal(4, #out.pads)
+		it("starts at the first column in your messages too", function()
+			local out = build({ message({ role = "user", text = "```\nabc\n```" }) })
 			assert.are.equal(0, of(out, "KcrewCodeBlock")[1].col)
 		end)
 	end)

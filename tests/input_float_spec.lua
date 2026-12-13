@@ -437,11 +437,20 @@ describe("kcrew.ui.input floating over its chat window", function()
 				return topline(chat_win) < bottom
 			end)
 			local scrolled = topline(chat_win)
+			local view = vim.api.nvim_win_call(chat_win, vim.fn.winsaveview)
+			local expected_down = vim.api.nvim_win_call(chat_win, function()
+				vim.cmd.normal({ args = { vim.keycode("8<C-e>") }, bang = true })
+				local line = vim.fn.line("w0")
+				vim.fn.winrestview(view)
+				return line
+			end)
+			assert.is_true(scrolled < bottom)
 			vim.cmd.stopinsert()
 			press("<PageDown>")
 			support.wait(function()
 				return topline(chat_win) > scrolled
 			end)
+			assert.are.equal(expected_down, topline(chat_win))
 			assert.are.equal(box, vim.api.nvim_get_current_win())
 		end)
 
@@ -454,6 +463,18 @@ describe("kcrew.ui.input floating over its chat window", function()
 			end
 			assert.is_nil(found["<PageUp>"])
 			assert.is_nil(found["<PageDown>"])
+		end)
+
+		it("leaves the window of a tab opened from the box at its full height", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(box)
+			local cmdheight = vim.o.cmdheight
+			vim.cmd("tabnew")
+			local win = vim.api.nvim_get_current_win()
+			assert.are.equal(cmdheight, vim.o.cmdheight)
+			assert.is_true(vim.api.nvim_win_get_height(win) > input.HEIGHT + 2)
+			vim.cmd("tabclose")
 		end)
 	end)
 

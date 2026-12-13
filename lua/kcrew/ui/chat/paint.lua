@@ -1,7 +1,10 @@
 local M = {}
 
 local MARKS = vim.api.nvim_create_namespace("kcrew_chat")
-local PADS = vim.api.nvim_create_namespace("kcrew_chat_pad")
+local RULES = vim.api.nvim_create_namespace("kcrew_chat_rule")
+
+---Wider than any window: a virtual line is cut at the right edge, never wrapped.
+local RULE = string.rep("─", 400)
 local LOADING = vim.api.nvim_create_namespace("kcrew_chat_loading")
 
 ---Longest time one slice of work keeps the main thread.
@@ -39,11 +42,11 @@ local function put_mark(buf, mark)
 end
 
 ---@param buf integer
----@param pad KcrewPad
-local function put_pad(buf, pad)
-	vim.api.nvim_buf_set_extmark(buf, PADS, pad.lnum - 1, 0, {
-		virt_text = { { string.rep(" ", pad.cols) } },
-		virt_text_pos = "inline",
+---@param rule KcrewRuleLine
+local function put_rule(buf, rule)
+	vim.api.nvim_buf_set_extmark(buf, RULES, rule.lnum - 1, 0, {
+		virt_lines = { { { RULE, "KcrewUserBorder" } } },
+		virt_lines_above = rule.above,
 	})
 end
 
@@ -65,12 +68,12 @@ end
 ---@field cursor integer? Next item the slices paint
 
 ---@param rendered KcrewRendered
----@param from { marks: integer, pads: integer, spans: integer }
+---@param from { marks: integer, rules: integer, spans: integer }
 ---@return KcrewPaintKind[]
 local function kinds_of(rendered, from)
 	local kinds = {
 		{ items = rendered.marks, first = from.marks, line = "lnum", put = put_mark },
-		{ items = rendered.pads, first = from.pads, line = "lnum", put = put_pad },
+		{ items = rendered.rules, first = from.rules, line = "lnum", put = put_rule },
 	}
 	if require("kcrew.config").get().chat.signs then
 		table.insert(kinds, { items = rendered.index, first = from.spans, line = "first", put = put_sign })
@@ -78,10 +81,10 @@ local function kinds_of(rendered, from)
 	return kinds
 end
 
----Paints the marks, the paddings and the gutter signs of the lines that were just written, all at once.
+---Paints the marks, the rules and the gutter signs of the lines that were just written, all at once.
 ---@param buf integer
 ---@param rendered KcrewRendered
----@param from { marks: integer, pads: integer, spans: integer } What is already painted
+---@param from { marks: integer, rules: integer, spans: integer } What is already painted
 function M.paint(buf, rendered, from)
 	for _, kind in ipairs(kinds_of(rendered, from)) do
 		for position = kind.first + 1, #kind.items do
@@ -91,10 +94,10 @@ function M.paint(buf, rendered, from)
 end
 
 ---@param rendered KcrewRendered
----@param from { marks: integer, pads: integer, spans: integer }
----@return integer Number of marks and paddings still to paint
+---@param from { marks: integer, rules: integer, spans: integer }
+---@return integer Number of marks and rules still to paint
 function M.count(rendered, from)
-	return math.max(#rendered.marks - from.marks, 0) + math.max(#rendered.pads - from.pads, 0)
+	return math.max(#rendered.marks - from.marks, 0) + math.max(#rendered.rules - from.rules, 0)
 end
 
 ---@param buf integer
@@ -116,7 +119,7 @@ end
 ---@param view table
 ---@param buf integer
 ---@param rendered KcrewRendered
----@param from { marks: integer, pads: integer, spans: integer }
+---@param from { marks: integer, rules: integer, spans: integer }
 ---@param on_done fun()
 function M.start(view, buf, rendered, from, on_done)
 	M.flush(view)

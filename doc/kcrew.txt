@@ -57,8 +57,6 @@ configures any other AI tool.
       history = { page = 100 },
       chat = {
         markdown = true,
-        layout = "bubbles",
-        bubble_margin = 0.35,
         poll_ms = 1000,
         number = true,
         relativenumber = true,
@@ -109,18 +107,6 @@ raises.
                              of the block). Tool calls, your messages,
                              approvals and questions stay plain text.
                              `false` keeps the text as the bot wrote it.
-`chat.layout`                `"bubbles"` (default): your messages sit on the
-                             right of the chat, the bots' on the left. The
-                             margin left of your messages is virtual (a yank
-                             does not copy it), but your lines are wrapped
-                             to the narrower column when the chat is drawn,
-                             so a long message of yours is yanked in several
-                             lines. It follows the window width (the widest
-                             window when the chat is shown twice). `"flat"`:
-                             everything on the left.
-`chat.bubble_margin`         Empty part left of your messages in `bubbles`, as
-                             a fraction of the window width (default `0.35`,
-                             0.1 to 0.6).
 `chat.poll_ms`               Read cadence while a turn runs and the live
                              connection is down.
 `chat.number`, `chat.relativenumber`, `chat.signs`
@@ -379,7 +365,7 @@ shows the previous message you sent to this bot (again for older ones), <Down>
 on the last line goes back toward the newest and then to the draft you had
 before. Typing in a recalled message makes it your draft; leaving the box ends
 the browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
-<PageDown> scroll the chat by half a screen, in Insert and Normal mode,
+<PageDown> scroll the chat by 8 lines, in Insert and Normal mode,
 without leaving the box. Entering the box puts you in Insert mode; going back
 to the chat puts you in Normal mode.
 
@@ -666,8 +652,16 @@ of the dashboard), `KcrewBotIdle`, `KcrewBotBusy`,
 `@path:12-30` references, in the message box and in the messages of a chat.
 The `@` must start the line or follow a space, as for the completion.
 
+Your messages sit on the left, like the bots', on their own background,
+`KcrewUserMessage` (12% of the color of `KcrewUser` over the background of
+`Normal`, computed when the colorscheme loads), with a rule above and below
+in `KcrewUserBorder` (default link to `KcrewUser`). The rules are virtual
+lines: they add no line to the buffer and a yank does not copy them.
+`chat.layout` and `chat.bubble_margin` were removed and are ignored (with a
+warning).
+
 `KcrewCodeBlock` paints the lines of a fenced block (fences included, to the
-right edge, not the left margin of your messages in the bubbles layout): its
+right edge, over the background of your messages): its
 background comes from `ColorColumn`, else `CursorLine`, else `NormalFloat`,
 and the language colors stay. `KcrewCodeInline` paints `inline code` with the
 color of `String` on a faint `Visual` background. Both are computed when the

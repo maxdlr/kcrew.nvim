@@ -33,15 +33,11 @@ local UNKNOWN_WIDTH = 80
 ---@field unknown integer Messages with a role this plugin does not know
 ---@field markdown { first: integer, last: integer }[] Body lines of the assistant messages, when they are rendered as markdown
 ---@field options KcrewOptionLine[] The `[OPTIONS: ...]` markers of the answers, drawn as pills
----@field pads KcrewPad[] Virtual left margins of the lines of your messages (bubbles layout)
+---@field rules KcrewRuleLine[] Virtual lines drawn above and below your messages
 
----@class KcrewPad
+---@class KcrewRuleLine
 ---@field lnum integer 1-based
----@field cols integer Display columns of virtual space before the line
-
----@class KcrewBubble
----@field width integer Columns of text of the window
----@field margin integer Columns left empty before your messages
+---@field above boolean Drawn above the line, else below it
 
 ---@class KcrewOptionLine
 ---@field id string Message that carries the marker
@@ -62,7 +58,6 @@ local UNKNOWN_WIDTH = 80
 ---@field now integer? Epoch seconds
 ---@field width integer? Columns the pills of the options wrap to (80 by default)
 ---@field active_id (string|false)? Answer whose options are active, `false` for none; the last answer when absent
----@field bubble KcrewBubble? Your messages are wrapped to the right part of the window and get a virtual margin
 
 ---@param ts integer?
 ---@param now integer
@@ -131,8 +126,7 @@ end
 ---@field markdown { first: integer, last: integer }[]
 ---@field options KcrewOptionLine[]
 ---@field width integer
----@field bubble KcrewBubble?
----@field pads KcrewPad[]
+---@field rules KcrewRuleLine[]
 ---@field active_id string? The answer whose options can be picked
 
 ---@param builder KcrewBuilder
@@ -146,35 +140,6 @@ local function push(builder, line, group)
 		table.insert(builder.marks, { lnum = lnum, col = 0, end_col = #line, group = group })
 	end
 	return lnum
-end
-
----@param value string
----@param width integer
----@return string[] Pieces no wider than `width` columns, cut at a space when there is one
-local function wrap(value, width)
-	local pieces = {}
-	while vim.fn.strdisplaywidth(value) > width do
-		local used, cut, space = 0, 0, nil
-		local count = vim.fn.strchars(value)
-		while cut < count do
-			local char = vim.fn.strcharpart(value, cut, 1)
-			local size = vim.fn.strdisplaywidth(char)
-			if used + size > width then
-				break
-			end
-			used = used + size
-			cut = cut + 1
-			if char == " " then
-				space = cut
-			end
-		end
-		cut = math.max(cut, 1)
-		local at = (space and space > 1 and cut < count) and space or cut
-		table.insert(pieces, (vim.fn.strcharpart(value, 0, at):gsub("%s+$", "")))
-		value = vim.fn.strcharpart(value, at):gsub("^ +", "")
-	end
-	table.insert(pieces, value)
-	return pieces
 end
 
 ---Above the treesitter highlights of the markdown answers.
@@ -234,8 +199,7 @@ local function mark_inline_code(builder, lnum)
 	end
 end
 
----Paints a fenced block, fences included, to the right edge. It starts at the first column of the text, so the
----virtual margin of the bubbles stays unpainted.
+---Paints a fenced block, fences included, to the right edge.
 ---@param builder KcrewBuilder
 ---@param first integer 1-based line of the opening fence
 ---@param last integer 1-based last line of the block
@@ -249,6 +213,28 @@ local function mark_code_block(builder, first, last)
 		priority = CODE_BLOCK_PRIORITY,
 		hl_eol = true,
 	})
+end
+
+---Under the code blocks, so a block in your message keeps its own background.
+local USER_MESSAGE_PRIORITY = 100
+
+---Gives your message its background, to the right edge, and a rule above and below it.
+---@param builder KcrewBuilder
+---@param first integer 1-based header line
+---@param last integer 1-based last line of the body
+---@param at integer Position in `builder.marks` that keeps them ordered by line
+local function mark_user_message(builder, first, last, at)
+	table.insert(builder.marks, at, {
+		lnum = first,
+		col = 0,
+		end_lnum = last + 1,
+		end_col = 0,
+		group = "KcrewUserMessage",
+		priority = USER_MESSAGE_PRIORITY,
+		hl_eol = true,
+	})
+	table.insert(builder.rules, { lnum = first, above = true })
+	table.insert(builder.rules, { lnum = last, above = false })
 end
 
 ---A tool call is one line: its title and whether it is done. The input and output are read in the detail window.
@@ -341,12 +327,8 @@ local function push_message(message, opts, now, builder)
 			head = head .. " · " .. message.via
 		end
 		head = vim.trim(head)
-		local lnum = push(builder, head, role == "user" and "KcrewUser" or "KcrewBot")
-		local bubble = role == "user" and builder.bubble or nil
-		if bubble then
-			local cols = math.max(bubble.margin, bubble.width - vim.fn.strdisplaywidth(head))
-			table.insert(builder.pads, { lnum = lnum, cols = cols })
-		end
+		local head_lnum = push(builder, head, role == "user" and "KcrewUser" or "KcrewBot")
+		local background_at = #builder.marks + 1
 		local marker = role == "assistant" and not message.streaming and options.parse(message.text) or nil
 		local body = split(marker and marker.body or message.text)
 		local markdown_body = role == "assistant" and opts.markdown
@@ -360,25 +342,21 @@ local function push_message(message, opts, now, builder)
 			if is_fence and not block_first then
 				block_first = #builder.lines + 1
 			end
-			local pieces = bubble and wrap(line, bubble.width - bubble.margin)
-				or { (role == "user" and line ~= "") and ("  " .. line) or line }
-			for _, piece in ipairs(pieces) do
-				local lnum = push(builder, piece)
-				if bubble and piece ~= "" then
-					table.insert(builder.pads, { lnum = lnum, cols = bubble.margin })
-				end
-				if not block_first then
-					mark_inline_code(builder, lnum)
-				end
-				mark_mentions(builder, lnum)
+			local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+			if not block_first then
+				mark_inline_code(builder, lnum)
 			end
-			if is_fence and block_first and block_first <= #builder.lines - #pieces then
+			mark_mentions(builder, lnum)
+			if is_fence and block_first and block_first < #builder.lines then
 				mark_code_block(builder, block_first, #builder.lines)
 				block_first = nil
 			end
 		end
 		if block_first then
 			mark_code_block(builder, block_first, #builder.lines)
+		end
+		if role == "user" then
+			mark_user_message(builder, head_lnum, #builder.lines, background_at)
 		end
 		if markdown_body then
 			table.insert(builder.markdown, { first = first, last = #builder.lines })
@@ -476,8 +454,7 @@ function M.build(messages, opts, tail)
 		marks = {},
 		markdown = {},
 		options = {},
-		pads = {},
-		bubble = opts.bubble,
+		rules = {},
 		width = opts.width or UNKNOWN_WIDTH,
 	}
 	local index, unknown = {}, 0
@@ -546,7 +523,7 @@ function M.build(messages, opts, tail)
 		unknown = unknown,
 		markdown = builder.markdown,
 		options = builder.options,
-		pads = builder.pads,
+		rules = builder.rules,
 	}
 end
 
@@ -566,7 +543,7 @@ end
 ---@field first integer 1-based first line that is built again
 ---@field spans integer
 ---@field marks integer
----@field pads integer
+---@field rules integer
 
 ---Builds again the messages from position `from` on and keeps what was built for the ones before. The result
 ---is the same as `build` when those messages, and what the lines before them depend on, did not change.
@@ -588,7 +565,7 @@ function M.build_tail(prev, messages, opts, from)
 		first = last + 1,
 		spans = from - 1 + shift,
 		marks = head_count(prev.marks, last, "lnum"),
-		pads = head_count(prev.pads, last, "lnum"),
+		rules = head_count(prev.rules, last, "lnum"),
 	}
 	local lines = table.move(prev.lines, 1, last, 1, {})
 	table.move(built.lines, 1, #built.lines, last + 1, lines)
@@ -608,7 +585,7 @@ function M.build_tail(prev, messages, opts, from)
 		unknown = unknown,
 		markdown = joined(table.move(prev.markdown, 1, head_count(prev.markdown, last, "first"), 1, {}), built.markdown),
 		options = joined(table.move(prev.options, 1, head_count(prev.options, last, "first"), 1, {}), built.options),
-		pads = joined(table.move(prev.pads, 1, info.pads, 1, {}), built.pads),
+		rules = joined(table.move(prev.rules, 1, info.rules, 1, {}), built.rules),
 	},
 		info
 end

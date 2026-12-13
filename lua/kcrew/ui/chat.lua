@@ -12,8 +12,6 @@ local window = require("kcrew.ui.chat.window")
 
 local M = {}
 
-local MIN_BUBBLE = 10
-
 ---@type fun(buf: integer)
 local render_smart
 
@@ -22,7 +20,7 @@ local view_of, bot_name = state.view_of, state.bot_name
 
 M.NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat")
 M.HEADER_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_header")
-M.PAD_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_pad")
+M.RULE_NAMESPACE = vim.api.nvim_create_namespace("kcrew_chat_rule")
 M.SCHEME = "kcrew://bot/"
 M.CONVERSATION_SCHEME = "kcrew://chat/"
 
@@ -34,7 +32,7 @@ M.last_slug = nil
 ---@field rendered KcrewRendered?
 ---@field loading_older boolean
 ---@field unseen boolean? New content arrived while the reader was not at the bottom
----@field layout_key string? Window width and margin the last render was made for
+---@field layout_key string? Window width the last render was made for
 ---@field pending_key string? What the last render showed of the unconfirmed state (placeholder, pending messages)
 ---@field shown KcrewMessage[]? Messages the last render drew
 ---@field active_id string? Answer whose options were drawn as active
@@ -185,42 +183,20 @@ local function chat_width(buf)
 	return width and math.max(width, 20) or nil
 end
 
----@param buf integer
----@return KcrewBubble? Where your messages go, when the layout is `bubbles` and the widest window leaves room
-local function bubble_of(buf)
-	local chat = require("kcrew.config").get().chat
-	if chat.layout ~= "bubbles" then
-		return nil
-	end
-	local width
-	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-		local info = vim.fn.getwininfo(win)[1]
-		width = math.max(width or 0, vim.api.nvim_win_get_width(win) - (info and info.textoff or 0))
-	end
-	if not width then
-		return nil
-	end
-	local margin = math.floor(width * chat.bubble_margin)
-	if margin < 1 or width - margin < MIN_BUBBLE then
-		return nil
-	end
-	return { width = width, margin = margin }
-end
-
----@param bubble KcrewBubble?
+---@param width integer?
 ---@return string
-local function layout_key(bubble)
-	return bubble and (bubble.width .. ":" .. bubble.margin) or "flat"
+local function layout_key(width)
+	return tostring(width or "-")
 end
 
----Draws the chat again when its window changed width: the margin of your messages depends on it.
+---Draws the chat again when its window changed width: the pills of the options wrap to it.
 ---@param buf integer
 function M.relayout(buf)
 	local view = view_of(buf)
 	if not view or not view.rendered or not vim.api.nvim_buf_is_valid(buf) or #vim.fn.win_findbuf(buf) == 0 then
 		return
 	end
-	if view.dirty or view.layout_key ~= layout_key(bubble_of(buf)) then
+	if view.dirty or view.layout_key ~= layout_key(chat_width(buf)) then
 		render_smart(buf)
 	end
 end
@@ -313,7 +289,6 @@ end
 
 ---@class KcrewPlan
 ---@field chat KcrewChat
----@field bubble KcrewBubble?
 ---@field list KcrewMessage[]
 ---@field opts KcrewRenderOpts
 ---@field key string Options of the render that change what every message looks like
@@ -324,7 +299,6 @@ end
 ---@return KcrewPlan
 local function plan(buf, view)
 	local chat = chats.get(view.slug)
-	local bubble = bubble_of(buf)
 	local list = chats.display(chat)
 	local opts = {
 		bot_name = bot_name(view.slug),
@@ -337,17 +311,15 @@ local function plan(buf, view)
 		placeholder = chats.wants_placeholder(chat),
 		markdown = require("kcrew.config").get().chat.markdown,
 		width = chat_width(buf),
-		bubble = bubble,
 	}
 	local key = table.concat({
 		opts.bot_name,
 		opts.hidden,
 		tostring(opts.can_load),
 		tostring(opts.markdown),
-		opts.width or "-",
-		layout_key(bubble),
+		layout_key(opts.width),
 	}, "|")
-	return { chat = chat, bubble = bubble, list = list, opts = opts, key = key, active = render.active_id(list) }
+	return { chat = chat, list = list, opts = opts, key = key, active = render.active_id(list) }
 end
 
 ---@param view KcrewView
@@ -420,19 +392,19 @@ local function commit(buf, view, p, rendered, tail, sliced)
 	view.active_id = p.active
 	view.render_key = p.key
 	view.dirty = false
-	view.layout_key = layout_key(p.bubble)
+	view.layout_key = layout_key(p.opts.width)
 	view.pending_key = tostring(chats.wants_placeholder(p.chat)) .. "|" .. #chats.pending_messages(p.chat)
-	local from = { marks = 0, pads = 0, spans = 0 }
+	local from = { marks = 0, rules = 0, spans = 0 }
 	if tail and previous then
-		from = { marks = tail.marks, pads = tail.pads, spans = tail.spans }
+		from = { marks = tail.marks, rules = tail.rules, spans = tail.spans }
 		write_from(buf, previous.lines, rendered.lines, tail.first)
 		vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, tail.first - 1, -1)
-		vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, tail.first - 1, -1)
+		vim.api.nvim_buf_clear_namespace(buf, M.RULE_NAMESPACE, tail.first - 1, -1)
 	else
 		write(buf, rendered.lines)
 		view.regions_key = nil
 		vim.api.nvim_buf_clear_namespace(buf, M.NAMESPACE, 0, -1)
-		vim.api.nvim_buf_clear_namespace(buf, M.PAD_NAMESPACE, 0, -1)
+		vim.api.nvim_buf_clear_namespace(buf, M.RULE_NAMESPACE, 0, -1)
 	end
 	local markdown_on = require("kcrew.config").get().chat.markdown
 	local heavy = sliced and paint.count(rendered, from) > paint.EAGER

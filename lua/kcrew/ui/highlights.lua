@@ -9,6 +9,7 @@ M.LINKS = {
 	KcrewBotUnread = "DiagnosticHint",
 	KcrewBotDim = "Comment",
 	KcrewUser = "DiagnosticInfo",
+	KcrewUserBorder = "KcrewUser",
 	KcrewBot = "DiagnosticOk",
 	KcrewHeader = "Title",
 	KcrewFileRef = "Directory",
@@ -42,7 +43,7 @@ local BY_STATE = {
 }
 
 ---@type string[] Groups whose default colors are computed from the colorscheme, not linked
-M.DERIVED = { "KcrewCodeBlock", "KcrewCodeInline" }
+M.DERIVED = { "KcrewCodeBlock", "KcrewCodeInline", "KcrewUserMessage" }
 
 ---@param name string
 ---@return vim.api.keyset.get_hl_info
@@ -65,6 +66,7 @@ end
 
 ---Block: the background of the first of these groups that has one. Inline code: the color of strings on a faint
 ---`Visual` background, so the two never look alike. Foreground of blocks is left to the treesitter language.
+---Your messages: 12% of the color of `KcrewUser` over the `Normal` background.
 ---@return table<string, vim.api.keyset.highlight>
 function M.derive()
 	local block = { link = "ColorColumn" }
@@ -81,7 +83,9 @@ function M.derive()
 	if not inline.fg and not inline.bg then
 		inline = { link = "Special" }
 	end
-	return { KcrewCodeBlock = block, KcrewCodeInline = inline }
+	local tint = resolved("KcrewUser").fg or resolved("DiagnosticInfo").fg
+	local user = (tint and normal) and { bg = mix(normal, tint, 0.12) } or { link = "CursorLine" }
+	return { KcrewCodeBlock = block, KcrewCodeInline = inline, KcrewUserMessage = user }
 end
 
 local function define()

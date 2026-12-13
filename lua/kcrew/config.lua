@@ -8,8 +8,6 @@ local notify = require("kcrew.notify").notify
 
 ---@class KcrewChatConfig
 ---@field markdown boolean Read the answers of the bots as markdown: aligned tables, highlighted code blocks
----@field layout "bubbles"|"flat" `bubbles`: your messages sit on the right, the bots' on the left; `flat`: everything on the left
----@field bubble_margin number Empty part, as a fraction of the window width, left of your messages in `bubbles` (0.1 to 0.6)
 ---@field poll_ms integer
 ---@field number boolean Line numbers in the left gutter of a conversation
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
@@ -78,8 +76,6 @@ local defaults = {
 	history = { page = 100 },
 	chat = {
 		markdown = true,
-		layout = "bubbles",
-		bubble_margin = 0.35,
 		poll_ms = 1000,
 		number = true,
 		relativenumber = true,
@@ -160,18 +156,6 @@ local function integer(min, max)
 			return type(value) == "number" and value % 1 == 0 and value >= min and value <= max
 		end,
 		expected = string.format("integer between %d and %d", min, max),
-	}
-end
-
----@param min number
----@param max number
----@return KcrewRule
-local function fraction(min, max)
-	return {
-		check = function(value)
-			return type(value) == "number" and value >= min and value <= max
-		end,
-		expected = string.format("number between %s and %s", min, max),
 	}
 end
 
@@ -264,8 +248,6 @@ local SCHEMA = {
 	default_bot = text(),
 	["history.page"] = integer(1, 500),
 	["chat.markdown"] = kind("boolean"),
-	["chat.layout"] = one_of({ "bubbles", "flat" }),
-	["chat.bubble_margin"] = fraction(0.1, 0.6),
 	["chat.poll_ms"] = integer(250, 60000),
 	["chat.number"] = kind("boolean"),
 	["chat.relativenumber"] = kind("boolean"),
@@ -293,6 +275,8 @@ local REMOVED = {
 	["chat.show_thinking"] = true,
 	["chat.follow"] = true,
 	["chat.fold_tools"] = true,
+	["chat.layout"] = true,
+	["chat.bubble_margin"] = true,
 	["style.section_border_character"] = true,
 	presence = true,
 }

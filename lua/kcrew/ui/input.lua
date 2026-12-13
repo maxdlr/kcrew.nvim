@@ -82,8 +82,8 @@ end
 function M.fit(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		local box = float.is_float(win)
-		if not box and vim.api.nvim_win_get_config(win).relative ~= "" then
-			-- A float opened from the box shows the box buffer during its WinNew: it is not kcrew's (lazygit).
+		if not box and (vim.api.nvim_win_get_config(win).relative ~= "" or not vim.w[win].kcrew_chat_win) then
+			-- A window opened from the box (a float like lazygit, :tabnew) shows the box buffer during its WinNew.
 			goto continue
 		end
 		if box then
@@ -375,7 +375,7 @@ local function scroll_chat(win, direction)
 		return
 	end
 	vim.api.nvim_win_call(chat_win, function()
-		pcall(vim.cmd.normal, { args = { vim.keycode(direction == 1 and "<C-d>" or "<C-u>") }, bang = true })
+		pcall(vim.cmd.normal, { args = { vim.keycode(direction == 1 and "8<C-e>" or "8<C-y>") }, bang = true })
 	end)
 end
 

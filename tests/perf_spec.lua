@@ -8,7 +8,7 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 ---@return table[] Extmarks of the chat, with their details
 local function marks_of(ui_chat, buf)
 	local all = {}
-	for _, namespace in ipairs({ ui_chat.NAMESPACE, ui_chat.PAD_NAMESPACE }) do
+	for _, namespace in ipairs({ ui_chat.NAMESPACE, ui_chat.RULE_NAMESPACE }) do
 		for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, namespace, 0, -1, { details = true })) do
 			mark[4].ns_id = nil
 			table.insert(all, { namespace, mark[2], mark[3], vim.inspect(mark[4]) })
