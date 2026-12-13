@@ -6,6 +6,10 @@ conversations as the app: what you type in one shows up in the other.
 It talks to the gateway the Kiro Crew desktop app runs on this machine
 (loopback only) and starts the app when a command needs it.
 
+<img width="1460" height="923" alt="Screenshot 2026-12-13 at 16 44 36" src="https://github.com/user-attachments/assets/d0e58477-9ba3-4219-83c1-07e40abd58fc" />
+<img width="1460" height="923" alt="Screenshot 2026-12-13 at 16 48 51" src="https://github.com/user-attachments/assets/cad275d7-677a-45be-bf38-34ddf396d07c" />
+<img width="1460" height="923" alt="Screenshot 2026-12-13 at 16 49 00" src="https://github.com/user-attachments/assets/87cef34c-b958-458c-93a6-c5b706eed750" />
+
 ## Requirements
 
 - Neovim >= 0.10 (tested on 0.12)
