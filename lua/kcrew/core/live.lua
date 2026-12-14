@@ -280,13 +280,27 @@ M.READ_THROTTLE_S = 2
 
 ---@type table<string, integer>
 local last_read = {}
+---@type table<string, boolean> Slots whose read was held back by the throttle and is sent when it ends
+local read_waits = {}
 local subscribed = false
 
+---At most one `slot_read` per slot every `READ_THROTTLE_S`; one held back is sent when the delay ends, so the last
+---message of a burst (the end of an answer) is always marked read.
 ---@param slug string
 ---@param slot_key string
 local function mark_read(slug, slot_key)
 	local now = vim.uv.now() / 1000
-	if last_read[slot_key] and now - last_read[slot_key] < M.READ_THROTTLE_S then
+	local since = last_read[slot_key] and now - last_read[slot_key]
+	if since and since < M.READ_THROTTLE_S then
+		if not read_waits[slot_key] then
+			read_waits[slot_key] = true
+			vim.defer_fn(function()
+				if read_waits[slot_key] then
+					read_waits[slot_key] = nil
+					mark_read(slug, slot_key)
+				end
+			end, math.ceil((M.READ_THROTTLE_S - since) * 1000))
+		end
 		return
 	end
 	last_read[slot_key] = now
@@ -401,7 +415,7 @@ function M.stop()
 		status.handle.close()
 	end
 	status = { state = "off", attempts = 0, frames = 0, unknown = {}, generation = status.generation, polling = false }
-	render_pending, refresh_pending, last_read = {}, {}, {}
+	render_pending, refresh_pending, last_read, read_waits = {}, {}, {}, {}
 	subscribed = false
 end
 

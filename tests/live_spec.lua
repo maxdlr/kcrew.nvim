@@ -299,6 +299,23 @@ describe("kcrew.core.live", function()
 		assert.are.same({ "mate" }, marked)
 	end)
 
+	it("sends the read held back by the throttle when it ends, once for a burst", function()
+		live.READ_THROTTLE_S = 0.2
+		open()
+		for _ = 1, 5 do
+			chats.mark_read("mate")
+		end
+		support.wait(function()
+			return #server.received == 1
+		end)
+		support.wait(function()
+			return #server.received == 2
+		end, 2000)
+		vim.wait(400)
+		assert.are.equal(2, #server.received)
+		assert.are.same({ type = "slot_read", slot = SLOT }, vim.json.decode(server.received[2].payload))
+	end)
+
 	it("announces its state changes on the bus", function()
 		local states = {}
 		require("kcrew.core.bus").on("live:state", function(new, before)

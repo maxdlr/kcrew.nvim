@@ -694,7 +694,7 @@ function M.attach(buf, slug)
 		bus.on("chat:updated", function(updated)
 			if updated == slug and vim.api.nvim_buf_is_valid(buf) then
 				request_render(buf)
-				if vim.api.nvim_get_current_buf() == buf then
+				if M.reading() == buf then
 					chats.mark_read(slug)
 				end
 			end
@@ -846,6 +846,17 @@ function M.each_window(fn)
 	end
 end
 
+---@return integer? buf The chat you are reading: the one of the current window, or the one whose message box or
+---bar of waiting bots has the focus. A chat shown while you are in another window is not being read.
+function M.reading()
+	local current = vim.api.nvim_get_current_win()
+	local box = require("kcrew.ui.input.bar").box_of(current) or current
+	local chat_win = vim.w[box].kcrew_chat_win
+	local win = (chat_win and vim.api.nvim_win_is_valid(chat_win)) and chat_win or current
+	local buf = vim.api.nvim_win_get_buf(win)
+	return view_of(buf) and buf or nil
+end
+
 ---Moves every window that shows the chat to its last line, as a conversation does when you speak.
 ---@param slug string
 function M.scroll_to_bottom(slug)
@@ -940,16 +951,37 @@ function M.go(kind)
 	end)
 end
 
+---@param buf integer
+---@return integer? A window of the current tab that already shows the chat, the current one first
+local function shown_in_tab(buf)
+	local current = vim.api.nvim_get_current_win()
+	if vim.api.nvim_win_get_buf(current) == buf then
+		return current
+	end
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if vim.api.nvim_win_get_buf(win) == buf then
+			return win
+		end
+	end
+end
+
+---Opens a chat. When a window of the current tab already shows it, the cursor goes there and no other window
+---changes; else the main window (or a new split, with `split`) shows it.
 ---@param slug string
 ---@param opts { split: boolean? }?
 function M.open(slug, opts)
 	highlights.setup()
 	local buf = buffer_for(slug)
-	vim.api.nvim_set_current_win(window.main())
-	if opts and opts.split then
-		vim.cmd.vsplit()
+	local shown = not (opts and opts.split) and shown_in_tab(buf)
+	if shown then
+		vim.api.nvim_set_current_win(shown)
+	else
+		vim.api.nvim_set_current_win(window.main())
+		if opts and opts.split then
+			vim.cmd.vsplit()
+		end
+		vim.api.nvim_win_set_buf(0, buf)
 	end
-	vim.api.nvim_win_set_buf(0, buf)
 	window.apply(vim.api.nvim_get_current_win())
 	M.relayout(buf)
 	M.last_slug = slug
@@ -1012,6 +1044,18 @@ vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
 	callback = function()
 		for buf in pairs(views) do
 			M.relayout(buf)
+		end
+	end,
+})
+
+---Entering the message box or the bar of a chat is reading it, as entering the chat is (its BufEnter does that).
+vim.api.nvim_create_autocmd("WinEnter", {
+	group = vim.api.nvim_create_augroup("kcrew_chat_read", { clear = true }),
+	callback = function()
+		local buf = M.reading()
+		local view = buf and buf ~= vim.api.nvim_get_current_buf() and view_of(buf)
+		if view then
+			chats.mark_read(view.slug)
 		end
 	end,
 })

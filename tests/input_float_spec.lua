@@ -490,6 +490,37 @@ describe("kcrew.ui.input floating over its chat window", function()
 			assert.are.equal(box, float.of_chat(chat_win))
 		end)
 
+		it("marks the chat read when an answer arrives while you write in the box", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local marked = {}
+			chats.mark_read = function(slug)
+				table.insert(marked, slug)
+			end
+			vim.api.nvim_set_current_win(box)
+			assert.are.equal(vim.api.nvim_win_get_buf(chat_win), ui.reading())
+			require("kcrew.core.bus").emit("chat:updated", "mate")
+			assert.are.same({ "mate" }, marked)
+		end)
+
+		it("marks the chat read when you enter its box, not while you are in another window", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			vim.api.nvim_set_current_win(chat_win)
+			vim.cmd("vsplit | enew")
+			local other = vim.api.nvim_get_current_win()
+			local marked = {}
+			chats.mark_read = function(slug)
+				table.insert(marked, slug)
+			end
+			require("kcrew.core.bus").emit("chat:updated", "mate")
+			assert.are.same({}, marked)
+			assert.is_nil(ui.reading())
+			vim.api.nvim_set_current_win(box)
+			assert.are.same({ "mate" }, marked)
+			vim.api.nvim_win_close(other, true)
+		end)
+
 		it("stays on its window when you move to another split of the same chat", function()
 			local first = open_chat("mate")
 			local box = open_box(first)

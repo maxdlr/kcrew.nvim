@@ -417,6 +417,28 @@ describe("kcrew.ui.chat", function()
 		vim.o.columns = 80
 	end)
 
+	it("goes to the window that already shows a chat instead of replacing the current one", function()
+		replies = { page({ "hello" }), page({ "hi" }) }
+		local mate = open("mate")
+		local left = vim.api.nvim_get_current_win()
+		vim.cmd("vsplit")
+		local zed = open("zed")
+		local right = vim.api.nvim_get_current_win()
+		vim.api.nvim_set_current_win(left)
+		ui.open("zed")
+		assert.are.equal(right, vim.api.nvim_get_current_win())
+		assert.are.equal(mate, vim.api.nvim_win_get_buf(left))
+		assert.are.equal(zed, vim.api.nvim_win_get_buf(right))
+	end)
+
+	it("still splits when asked, even if the chat is shown", function()
+		local mate = open("mate")
+		local before = #vim.api.nvim_tabpage_list_wins(0)
+		ui.open("mate", { split = true })
+		assert.are.equal(before + 1, #vim.api.nvim_tabpage_list_wins(0))
+		assert.are.equal(mate, vim.api.nvim_get_current_buf())
+	end)
+
 	it("opens the input with o too", function()
 		open()
 		vim.api.nvim_feedkeys("o", "x", false)

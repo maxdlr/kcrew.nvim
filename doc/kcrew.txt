@@ -297,8 +297,11 @@ allow, close a conversation) ask first, with the cursor on Cancel.
 6. THE CHAT BUFFER                                                *kcrew-chat*
 
 A bot's chat is the buffer `kcrew://bot/<slug>`; a conversation is
-`kcrew://chat/<key>`. Both can be reopened with `:edit`, so a session restore
-brings them back. Only the last `chat.max_messages` messages are drawn and kept
+`kcrew://chat/<key>`. Opening a chat that a window of the current tab already
+shows (the pickers, the bar of waiting bots, `:Kcrew chat`, `]b`) moves the
+cursor to that window and changes no other; "split" still opens a new one.
+Both can be reopened with `:edit`, so a session restore brings them back.
+Only the last `chat.max_messages` messages are drawn and kept
 in memory (what you sent that the gateway has not listed yet, the answer being
 written and the cards that wait for you are never dropped). When older ones
 exist, the first line says `N older messages hidden`: <CR> on it, "Load older

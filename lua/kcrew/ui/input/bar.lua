@@ -127,7 +127,7 @@ end
 
 ---@param win integer
 ---@return integer? box The box whose bar this window is
-local function box_of(win)
+function M.box_of(win)
 	for box, bar in pairs(bars) do
 		if bar.win == win then
 			return box
@@ -138,7 +138,7 @@ end
 ---@param win integer Bar window
 ---@return KcrewBarItem? item Chip under the cursor
 local function item_at(win)
-	local box = box_of(win)
+	local box = M.box_of(win)
 	local col = vim.api.nvim_win_get_cursor(win)[2]
 	for _, item in ipairs(box and bars[box].items or {}) do
 		if col >= item.first and col < item.last then
@@ -150,7 +150,7 @@ end
 ---@param win integer Bar window
 ---@param direction 1|-1
 local function step(win, direction)
-	local box = box_of(win)
+	local box = M.box_of(win)
 	local items = box and bars[box].items or {}
 	if #items == 0 then
 		return
@@ -167,7 +167,7 @@ end
 
 ---@param win integer Bar window
 local function open_item(win)
-	local box = box_of(win)
+	local box = M.box_of(win)
 	local item = item_at(win)
 	local chat_win = box and vim.w[box].kcrew_chat_win
 	if not item or not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
@@ -180,7 +180,7 @@ end
 
 ---@param win integer Bar window
 local function back_to_box(win)
-	local box = box_of(win)
+	local box = M.box_of(win)
 	if box and vim.api.nvim_win_is_valid(box) then
 		vim.api.nvim_set_current_win(box)
 	end
@@ -208,7 +208,7 @@ local function keymaps(buf)
 	end
 	for _, key in ipairs({ "h", "j", "l" }) do
 		map("<C-" .. key .. ">", function(win)
-			local box = box_of(win)
+			local box = M.box_of(win)
 			require("kcrew.ui.input").move_from(box, key, win)
 		end, "move to the window " .. ({ h = "left", j = "below", l = "right" })[key])
 	end
