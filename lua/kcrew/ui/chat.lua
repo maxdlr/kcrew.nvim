@@ -173,14 +173,29 @@ local function restore(win, view, anchor)
 	end
 end
 
+---Columns left of the text. Neovim updates the width of a 'statuscolumn' (snacks') only when it draws the window,
+---so a window that just got the chat may report it too narrow: it is computed here, for the last line, widest.
+---@param win integer
+---@return integer
+local function gutter(win)
+	local info = vim.fn.getwininfo(win)[1]
+	local textoff = info and info.textoff or 6
+	local statuscolumn = vim.wo[win].statuscolumn
+	if statuscolumn == "" then
+		return textoff
+	end
+	local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+	local ok, result = pcall(vim.api.nvim_eval_statusline, statuscolumn, { winid = win, use_statuscol_lnum = last })
+	return ok and math.max(textoff, result.width) or textoff
+end
+
 ---@param buf integer
 ---@return integer? Columns of text of the narrowest window that shows the chat (gutter excluded), in any tab: the
 ---tables and the pills fit in every one of them
 local function chat_width(buf)
 	local width
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-		local info = vim.fn.getwininfo(win)[1]
-		width = math.min(width or math.huge, vim.api.nvim_win_get_width(win) - (info and info.textoff or 6))
+		width = math.min(width or math.huge, vim.api.nvim_win_get_width(win) - gutter(win))
 	end
 	return width and math.max(width, 20) or nil
 end
@@ -742,6 +757,9 @@ function M.attach(buf, slug)
 		callback = function()
 			window.apply(vim.api.nvim_get_current_win())
 			M.relayout(buf)
+			vim.defer_fn(function()
+				M.relayout(buf)
+			end, 100)
 		end,
 	})
 	vim.api.nvim_create_autocmd("BufEnter", {
@@ -1049,6 +1067,18 @@ end
 
 vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
 	group = vim.api.nvim_create_augroup("kcrew_chat_layout", { clear = true }),
+	callback = function()
+		for buf in pairs(views) do
+			M.relayout(buf)
+		end
+	end,
+})
+
+---The gutter of a window (a 'statuscolumn' such as snacks', the width of the numbers) can change when the window is
+---drawn, with no resize event: the chats are fitted again when Neovim waits for a key. Cheap: a chat is drawn again
+---only when the width it was drawn for is not the width of its windows any more.
+vim.api.nvim_create_autocmd("SafeState", {
+	group = vim.api.nvim_create_augroup("kcrew_chat_layout_idle", { clear = true }),
 	callback = function()
 		for buf in pairs(views) do
 			M.relayout(buf)

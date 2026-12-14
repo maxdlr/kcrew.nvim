@@ -417,6 +417,48 @@ describe("kcrew.ui.chat", function()
 		vim.o.columns = 80
 	end)
 
+	it("fits the tables again when the gutter widens without a resize (a 'statuscolumn')", function()
+		local cells = "| 1 | " .. string.rep("word ", 30) .. "| " .. string.rep("text ", 30) .. "|"
+		replies = { page({ "hello", "| # | Case | Rule |\n|---|---|---|\n" .. cells }) }
+		vim.o.columns = 120
+		local buf = open()
+		local win = vim.api.nvim_get_current_win()
+		vim.wait(200)
+		vim.wo[win].statuscolumn = "%l%s          "
+		vim.cmd("redraw")
+		vim.api.nvim_exec_autocmds("SafeState", {})
+		local text = vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
+		support.wait(function()
+			for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+				if line:match("^|") and vim.api.nvim_strwidth(line) > text then
+					return false
+				end
+			end
+			return true
+		end)
+		vim.wo[win].statuscolumn = ""
+		vim.o.columns = 80
+	end)
+
+	it("fits the tables at once in a window whose 'statuscolumn' is not drawn yet", function()
+		local cells = "| 1 | " .. string.rep("word ", 30) .. "| " .. string.rep("text ", 30) .. "|"
+		replies = { page({ "hello", "| # | Case | Rule |\n|---|---|---|\n" .. cells }) }
+		vim.o.columns = 120
+		local buf = open()
+		local win = vim.api.nvim_get_current_win()
+		vim.wo[win].statuscolumn = "%l%s          "
+		ui.render(buf)
+		local width = vim.api.nvim_eval_statusline("%l%s          ", { winid = win, use_statuscol_lnum = 1 }).width
+		local text = vim.api.nvim_win_get_width(win) - math.max(width, vim.fn.getwininfo(win)[1].textoff)
+		for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+			if line:match("^|") then
+				assert.is_true(vim.api.nvim_strwidth(line) <= text, line)
+			end
+		end
+		vim.wo[win].statuscolumn = ""
+		vim.o.columns = 80
+	end)
+
 	it("goes to the window that already shows a chat instead of replacing the current one", function()
 		replies = { page({ "hello" }), page({ "hi" }) }
 		local mate = open("mate")
