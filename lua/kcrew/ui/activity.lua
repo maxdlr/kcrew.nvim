@@ -243,7 +243,12 @@ local function show(win, text, group)
 		local float = vim.api.nvim_open_win(
 			buf,
 			false,
-			vim.tbl_extend("force", config, { style = "minimal", focusable = false, zindex = 40, noautocmd = true })
+			vim.tbl_extend("force", config, {
+				style = "minimal",
+				focusable = false,
+				zindex = require("kcrew.ui.input.float").zindex(win, 40),
+				noautocmd = true,
+			})
 		)
 		indicator = { buf = buf, win = float }
 		indicators[win] = indicator

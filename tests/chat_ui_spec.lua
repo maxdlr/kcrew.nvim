@@ -393,6 +393,12 @@ describe("kcrew.ui.chat", function()
 		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
 	end)
 
+	it("opens the input with o too", function()
+		open()
+		vim.api.nvim_feedkeys("o", "x", false)
+		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
+	end)
+
 	it("announces that updates are paused, once", function()
 		open()
 		require("kcrew.core.bus").emit("chat:error", "mate", "offline")

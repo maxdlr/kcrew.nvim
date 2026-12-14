@@ -141,7 +141,7 @@ function M.attach(buf)
 	map("[b", function()
 		require("kcrew.ui.chat").go("prev")
 	end, "previous bot")
-	for _, lhs in ipairs({ "i", "a" }) do
+	for _, lhs in ipairs({ "i", "a", "o" }) do
 		map(lhs, function()
 			local view = view_of(buf)
 			if view then

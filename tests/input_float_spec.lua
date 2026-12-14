@@ -465,6 +465,55 @@ describe("kcrew.ui.input floating over its chat window", function()
 			assert.is_nil(found["<PageDown>"])
 		end)
 
+		it("follows the chat into a zen float, above it, and back when it closes", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local buf = vim.api.nvim_win_get_buf(chat_win)
+			local zen = vim.api.nvim_open_win(buf, true, {
+				relative = "editor",
+				row = 1,
+				col = 4,
+				width = 60,
+				height = 20,
+				zindex = 40,
+			})
+			local config = vim.api.nvim_win_get_config(box)
+			assert.are.equal(zen, config.win)
+			assert.is_true(config.zindex > 40)
+			assert.are.equal(box, float.of_chat(zen))
+			assert.is_nil(float.of_chat(chat_win))
+			vim.api.nvim_win_close(zen, true)
+			vim.api.nvim_set_current_win(chat_win)
+			support.wait(function()
+				return vim.api.nvim_win_is_valid(box) and vim.api.nvim_win_get_config(box).win == chat_win
+			end)
+			assert.are.equal(box, float.of_chat(chat_win))
+		end)
+
+		it("stays on its window when you move to another split of the same chat", function()
+			local first = open_chat("mate")
+			local box = open_box(first)
+			vim.api.nvim_set_current_win(first)
+			vim.cmd("vsplit")
+			assert.are.equal(first, vim.api.nvim_win_get_config(box).win)
+		end)
+
+		it("comes back to the split when you leave the zen float for it", function()
+			local chat_win = open_chat("mate")
+			local box = open_box(chat_win)
+			local zen = vim.api.nvim_open_win(vim.api.nvim_win_get_buf(chat_win), true, {
+				relative = "editor",
+				row = 1,
+				col = 4,
+				width = 60,
+				height = 20,
+			})
+			assert.are.equal(zen, vim.api.nvim_win_get_config(box).win)
+			vim.api.nvim_set_current_win(chat_win)
+			assert.are.equal(chat_win, vim.api.nvim_win_get_config(box).win)
+			vim.api.nvim_win_close(zen, true)
+		end)
+
 		it("leaves the window of a tab opened from the box at its full height", function()
 			local chat_win = open_chat("mate")
 			local box = open_box(chat_win)

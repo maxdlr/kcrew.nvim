@@ -28,6 +28,14 @@ function M.of_chat(chat_win)
 end
 
 ---@param chat_win integer
+---@param base integer Layer wanted over a chat window that does not float
+---@return integer Layer above the chat window when it floats itself (a zen or zoom window)
+function M.zindex(chat_win, base)
+	local zindex = vim.api.nvim_win_get_config(chat_win).zindex
+	return zindex and math.max(base, zindex + 1) or base
+end
+
+---@param chat_win integer
 ---@param height integer Lines of text wanted
 ---@return table Window config: bottom of the chat window, its whole width
 local function geometry(chat_win, height)
@@ -41,6 +49,7 @@ local function geometry(chat_win, height)
 		height = height,
 		row = math.max(0, room - height - 1),
 		col = 0,
+		zindex = M.zindex(chat_win, 50),
 	}
 end
 
@@ -71,6 +80,7 @@ function M.place(win, height)
 		or now.height ~= wanted.height
 		or now.row ~= wanted.row
 		or now.col ~= wanted.col
+		or now.zindex ~= wanted.zindex
 	then
 		vim.api.nvim_win_set_config(win, wanted)
 	end
@@ -157,6 +167,48 @@ vim.api.nvim_create_autocmd("WinEnter", {
 			vim.cmd("noautocmd call win_gotoid(" .. chat_win .. ")")
 			vim.cmd("noautocmd call win_gotoid(" .. win .. ")")
 		end
+	end,
+})
+
+---@param win integer
+---@return boolean
+local function floating(win)
+	return vim.api.nvim_win_get_config(win).relative ~= ""
+end
+
+---The box follows the chat into a floating window that shows it (a zen or zoom window, from any plugin) and back
+---out of it. Between two plain windows of the same chat it stays put, so moving between splits never drags it.
+---@param win integer Window just entered
+function M.follow(win)
+	if M.is_float(win) or M.of_chat(win) then
+		return
+	end
+	local buf = vim.api.nvim_win_get_buf(win)
+	local id = require("kcrew.ui.chat").identity(buf)
+	if not id then
+		return
+	end
+	local input = require("kcrew.ui.input")
+	for _, box in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win))) do
+		local box_buf = M.is_float(box) and vim.api.nvim_win_get_buf(box)
+		local box_id = box_buf and input.identity(box_buf)
+		local anchor = box_id and vim.w[box].kcrew_chat_win
+		local on_float = anchor and vim.api.nvim_win_is_valid(anchor) and floating(anchor)
+		if box_buf and box_id and box_id.key == id.key and (floating(win) or on_float) then
+			vim.w[box].kcrew_chat_win = win
+			vim.b[buf].kcrew_input = { buf = box_buf, win = box }
+			input.fit(box_buf)
+			M.keep_visible(win)
+			return
+		end
+	end
+end
+
+---A window opened with `nvim_open_win(buf, true, ...)` is entered before it shows `buf`: BufWinEnter catches it.
+vim.api.nvim_create_autocmd({ "WinEnter", "BufWinEnter" }, {
+	group = vim.api.nvim_create_augroup("kcrew_input_float_follow", { clear = true }),
+	callback = function()
+		M.follow(vim.api.nvim_get_current_win())
 	end,
 })
 

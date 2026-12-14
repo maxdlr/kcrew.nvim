@@ -320,7 +320,7 @@ use them looks misaligned. Nothing is wrapped: a wide table follows 'wrap'.
 Keys in the chat (buffer-local):
 
   <CR>   menu (on the options of an answer: the options, |kcrew-options|)
-  i a    write a message
+  i a o  write a message
   <C-c>  stop the turn           R       read again
   ]m [m  next / previous message ]b [b   next / previous bot
   gf     open the file under the cursor (path, `@path`, `~/path`, :line),
@@ -380,13 +380,16 @@ anchored to the bottom of its chat window, as wide as the chat window, with a
 top border (colored by `menu.border_color`) that names the bot. One box per
 chat window. It follows the chat window when it is resized, split, moved to
 another tab or shows another bot, and closes when no window shows its chat any
-more. The last lines of the chat stay visible above it: the room it covers is
-reserved with virtual lines under the last message.
+more. When you enter a floating window that shows the chat (snacks zen or
+zoom, or any other plugin's), the box moves to its bottom, above it, and
+comes back when you leave it or it closes. Between two plain windows of the
+same chat it stays where it is. The last lines of the chat stay visible above
+it: the room it covers is reserved with virtual lines under the last message.
 A float cannot be entered by <C-w>: in the box, <C-k> goes to the chat window;
 <C-h> <C-j> <C-l> move to the window left, below, right of the CHAT window
 (the box stays where it is when there is none). In the chat, <C-j> goes to the
-box when it is open, else it moves to the window below as usual. `i` and `a`
-in the chat still open the box.
+box when it is open, else it moves to the window below as usual. `i`, `a` and
+`o` in the chat still open the box.
 :split, :vsplit, <C-w>s and <C-w>v issued in the box split the chat window,
 and the new window shows the chat; the box stays on the chat window. Files
 opened by Kcrew (`gf` on a reference, the dashboard, `@` references) go to the

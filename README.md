@@ -106,7 +106,7 @@ key of `chat.keys`.
 | Feature                                       | Where       | Default key  |
 | --------------------------------------------- | ----------- | ------------ |
 | Menu of what is under the cursor, then chat   |             | `<CR>`       |
-| Write a message                               | `<CR> menu` | `i` `a`      |
+| Write a message                               | `<CR> menu` | `i` `a` `o`  |
 | Stop the turn                                 | `<CR> menu` | `<C-c>`      |
 | Read again                                    |             | `R`          |
 | Next / previous message                       |             | `]m` / `[m`  |
