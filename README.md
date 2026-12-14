@@ -144,6 +144,18 @@ Floats over the bottom of its chat and grows with the text.
 | Paste an image from the clipboard             | `<C-v>` (Insert), `p` (Normal) |
 | Close (the draft is kept)                     | `q`                          |
 
+**Bots bar**
+
+Under the message box, the other bots that wait for you (hidden when none does).
+
+| Feature                                       | Default key                  |
+| --------------------------------------------- | ---------------------------- |
+| Enter the bar from the message box            | `<C-j>`                      |
+| Next / previous bot                           | `<Tab>` / `<S-Tab>`          |
+| Show that bot and write to it                 | `<CR>`                       |
+| Bots picker                                   | `b`                          |
+| Back to the message box                       | `<C-k>`, `q`, `<Esc>`        |
+
 **Display**
 
 | Feature                                                         |

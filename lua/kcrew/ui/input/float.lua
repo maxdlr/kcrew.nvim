@@ -37,9 +37,10 @@ end
 
 ---@param chat_win integer
 ---@param height integer Lines of text wanted
----@return table Window config: bottom of the chat window, its whole width
-local function geometry(chat_win, height)
-	local room = vim.api.nvim_win_get_height(chat_win)
+---@param lift integer Rows kept free under the box (the bar of waiting bots)
+---@return table Window config: bottom of the chat window, above `lift` rows, its whole width
+local function geometry(chat_win, height, lift)
+	local room = vim.api.nvim_win_get_height(chat_win) - lift
 	height = math.max(1, math.min(height, room - 3))
 	return {
 		relative = "win",
@@ -72,7 +73,8 @@ function M.place(win, height)
 	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
 		return
 	end
-	local wanted = geometry(chat_win, height)
+	local bar = require("kcrew.ui.input.bar")
+	local wanted = geometry(chat_win, height, bar.rows(win))
 	local now = vim.api.nvim_win_get_config(win)
 	if
 		now.win ~= chat_win
@@ -84,6 +86,7 @@ function M.place(win, height)
 	then
 		vim.api.nvim_win_set_config(win, wanted)
 	end
+	bar.place(win)
 end
 
 ---@param chat_win integer
@@ -93,7 +96,7 @@ function M.open(chat_win, buf)
 	local win = vim.api.nvim_open_win(
 		buf,
 		false,
-		vim.tbl_extend("force", geometry(chat_win, require("kcrew.ui.input").HEIGHT), {
+		vim.tbl_extend("force", geometry(chat_win, require("kcrew.ui.input").HEIGHT, 0), {
 			style = "minimal",
 			border = BORDER,
 			focusable = true,
@@ -101,6 +104,7 @@ function M.open(chat_win, buf)
 	)
 	vim.w[win].kcrew_input_float = true
 	vim.w[win].kcrew_chat_win = chat_win
+	require("kcrew.ui.input.bar").start()
 	window.apply(win, {
 		wrap = true,
 		linebreak = true,
@@ -133,7 +137,8 @@ function M.pad(buf)
 		local box = M.of_chat(win)
 		if box then
 			local strip = require("kcrew.ui.activity").shown(win) and 1 or 0
-			total = math.max(total, vim.api.nvim_win_get_height(box) + 1 + strip)
+			local bar = require("kcrew.ui.input.bar").rows(box)
+			total = math.max(total, vim.api.nvim_win_get_height(box) + 1 + strip + bar)
 			table.insert(wins, win)
 		end
 	end

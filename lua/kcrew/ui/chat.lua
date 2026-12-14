@@ -174,12 +174,13 @@ local function restore(win, view, anchor)
 end
 
 ---@param buf integer
----@return integer? Columns of text of the widest window that shows the chat (gutter excluded)
+---@return integer? Columns of text of the narrowest window that shows the chat (gutter excluded), in any tab: the
+---tables and the pills fit in every one of them
 local function chat_width(buf)
 	local width
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		local info = vim.fn.getwininfo(win)[1]
-		width = math.max(width or 0, vim.api.nvim_win_get_width(win) - (info and info.textoff or 6))
+		width = math.min(width or math.huge, vim.api.nvim_win_get_width(win) - (info and info.textoff or 6))
 	end
 	return width and math.max(width, 20) or nil
 end

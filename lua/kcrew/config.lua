@@ -24,6 +24,7 @@ local notify = require("kcrew.notify").notify
 ---@field image_dir string? Folder of the images pasted in the message box (default: `kcrew-images` in the OS temp folder)
 ---@field image_max_age_hours integer Pasted images older than this are deleted
 ---@field max_height integer The message box grows with the text up to this many lines, and goes back to its normal height after a send
+---@field bots_bar boolean Under a floating message box, a line with the other bots that wait for you (hidden when none does)
 
 ---@class KcrewAppConfig
 ---@field autostart boolean Start the Kiro Crew app when a command needs the gateway and it is not running
@@ -84,7 +85,14 @@ local defaults = {
 		max_messages = 40,
 	},
 	ui = { info = "float" },
-	input = { layout = "float", window_keys = true, image_dir = nil, image_max_age_hours = 24, max_height = 15 },
+	input = {
+		layout = "float",
+		window_keys = true,
+		image_dir = nil,
+		image_max_age_hours = 24,
+		max_height = 15,
+		bots_bar = true,
+	},
 	app = { autostart = true, start_timeout_ms = 30000 },
 	approval = {
 		confirm = {
@@ -256,6 +264,7 @@ local SCHEMA = {
 	["chat.max_messages"] = message_limit(),
 	["ui.info"] = one_of({ "float", "split" }),
 	["input.layout"] = one_of({ "float", "split" }),
+	["input.bots_bar"] = kind("boolean"),
 	["input.window_keys"] = kind("boolean"),
 	["input.image_dir"] = text(),
 	["input.image_max_age_hours"] = integer(1, 720),

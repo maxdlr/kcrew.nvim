@@ -212,7 +212,7 @@ end
 ---@return integer Rows between the indicator and the bottom of the chat window: those the message box covers
 local function lift_of(win)
 	local box = require("kcrew.ui.input.float").of_chat(win)
-	return box and (vim.api.nvim_win_get_height(box) + 1) or 0
+	return box and (vim.api.nvim_win_get_height(box) + 1 + require("kcrew.ui.input.bar").rows(box)) or 0
 end
 
 ---@param win integer Chat window

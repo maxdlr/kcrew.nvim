@@ -197,23 +197,36 @@ local function wincmd(key)
 	vim.cmd.wincmd(key)
 end
 
----Leaves insert mode (the neighbour may be a read-only chat), then moves like `<C-w>` does, through smart-splits
----when installed. A floating box is part of its chat window: `<C-k>` goes to the chat, the other keys move from it.
+---Moves like `<C-w>` does from the chat window under a floating box, through smart-splits when installed. `<C-k>`
+---goes to the chat window; when there is no window in that direction, the cursor goes back to `origin`.
+---@param box integer? Floating box
 ---@param key "h"|"j"|"k"|"l"
-local function move(key)
-	vim.cmd.stopinsert()
-	local box = vim.api.nvim_get_current_win()
-	local chat_win = float.is_float(box) and vim.w[box].kcrew_chat_win
+---@param origin integer? Window to come back to (the box, or its bar)
+function M.move_from(box, key, origin)
+	origin = origin or vim.api.nvim_get_current_win()
+	local chat_win = box and float.is_float(box) and vim.w[box].kcrew_chat_win
 	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
 		return wincmd(key)
 	end
 	vim.api.nvim_set_current_win(chat_win)
 	if key ~= "k" then
 		wincmd(key)
-		if vim.api.nvim_get_current_win() == chat_win and vim.api.nvim_win_is_valid(box) then
-			vim.api.nvim_set_current_win(box)
+		if vim.api.nvim_get_current_win() == chat_win and vim.api.nvim_win_is_valid(origin) then
+			vim.api.nvim_set_current_win(origin)
 		end
 	end
+end
+
+---Leaves insert mode (the neighbour may be a read-only chat), then moves. A floating box is part of its chat
+---window: `<C-k>` goes to the chat, `<C-j>` to the bar of waiting bots when it is shown, the keys move from the chat.
+---@param key "h"|"j"|"k"|"l"
+local function move(key)
+	vim.cmd.stopinsert()
+	local box = vim.api.nvim_get_current_win()
+	if key == "j" and float.is_float(box) and require("kcrew.ui.input.bar").enter(box) then
+		return
+	end
+	M.move_from(box, key, box)
 end
 
 ---Runs what a Normal-mode key does outside Kcrew buffers (a global mapping, else the native key).
@@ -824,6 +837,7 @@ end
 function M.reset()
 	buffers = {}
 	browsing = {}
+	require("kcrew.ui.input.bar").reset()
 end
 
 return M

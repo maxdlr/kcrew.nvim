@@ -58,7 +58,7 @@ end
 ---@param side "left"|"right"|"center"
 ---@return string
 local function pad(text, width, side)
-	local gap = width - vim.fn.strdisplaywidth(text)
+	local gap = width - vim.api.nvim_strwidth(text)
 	if side == "right" then
 		return string.rep(" ", gap) .. text
 	elseif side == "center" then
@@ -100,7 +100,7 @@ end
 local function cut(word, width)
 	local pieces, current, used = {}, {}, 0
 	for _, char in ipairs(vim.fn.split(word, "\\zs")) do
-		local size = vim.fn.strdisplaywidth(char)
+		local size = vim.api.nvim_strwidth(char)
 		if used + size > width and used > 0 then
 			table.insert(pieces, table.concat(current))
 			current, used = {}, 0
@@ -116,15 +116,15 @@ end
 ---@param width integer
 ---@return string[] Lines no wider than `width`, cut at spaces when a word fits
 local function wrap(text, width)
-	if vim.fn.strdisplaywidth(text) <= width then
+	if vim.api.nvim_strwidth(text) <= width then
 		return { text }
 	end
 	local lines, line = {}, ""
 	for _, word in ipairs(words_of(text)) do
-		local pieces = vim.fn.strdisplaywidth(word) > width and cut(word, width) or { word }
+		local pieces = vim.api.nvim_strwidth(word) > width and cut(word, width) or { word }
 		for _, piece in ipairs(pieces) do
 			local joined = line == "" and piece or (line .. " " .. piece)
-			if vim.fn.strdisplaywidth(joined) <= width then
+			if vim.api.nvim_strwidth(joined) <= width then
 				line = joined
 			else
 				table.insert(lines, line)
@@ -145,7 +145,7 @@ end
 local function narrow(widths, header, room)
 	local floor, total = {}, 0
 	for column, width in ipairs(widths) do
-		floor[column] = math.max(math.min(width, MIN_COLUMN), vim.fn.strdisplaywidth(header[column] or ""))
+		floor[column] = math.max(math.min(width, MIN_COLUMN), vim.api.nvim_strwidth(header[column] or ""))
 		total = total + width
 	end
 	while total > room do
@@ -184,14 +184,14 @@ local function format_table(block, max_width)
 		sides[column] = alignment_of(delimiter[column] or "---")
 		widths[column] = 3
 		for _, row in ipairs(rows) do
-			widths[column] = math.max(widths[column], vim.fn.strdisplaywidth(row[column] or ""))
+			widths[column] = math.max(widths[column], vim.api.nvim_strwidth(row[column] or ""))
 		end
 	end
 	local indent = block[1]:match("^%s*")
 	local natural = vim.deepcopy(widths)
 	local wrapped = false
 	if max_width then
-		local frame = vim.fn.strdisplaywidth(indent) + 3 * columns + 1
+		local frame = vim.api.nvim_strwidth(indent) + 3 * columns + 1
 		local total = frame
 		for _, width in ipairs(widths) do
 			total = total + width

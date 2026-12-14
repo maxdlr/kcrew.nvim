@@ -70,6 +70,7 @@ configures any other AI tool.
         image_dir = nil,
         image_max_age_hours = 24,
         max_height = 15,
+        bots_bar = true,
       },
       approval = { confirm = { "%f[%w]rm%s", "git%s+push" --[[ ... ]] } },
       send = {
@@ -105,7 +106,9 @@ raises.
                              blocks highlighted in their language (treesitter
                              `markdown`, `markdown_inline` and the language
                              of the block). A table wider than the window
-                             has the text of its widest cells wrapped onto
+                             (the narrowest one when the chat is shown in
+                             several, in any tab) has the text of its
+                             widest cells wrapped onto
                              more rows, down to 6 columns per cell (a header
                              keeps its width), and is drawn again when the
                              window is resized; past that, 'wrap' cuts its
@@ -142,6 +145,9 @@ raises.
                              (wrapped lines count) up to this many lines, at
                              most 60% of the editor, and goes back to its
                              normal height (6) after a send (default `15`).
+`input.bots_bar`             Under a floating message box, a line with the
+                             other bots that wait for you (default `true`),
+                             hidden when none does (|kcrew-bots-bar|).
 `approval.confirm`           Lua patterns: a tool call that matches asks for a
                              second confirmation before it is approved.
 `send.deny`                  Globs on file and folder names that are never sent
@@ -386,16 +392,34 @@ comes back when you leave it or it closes. Between two plain windows of the
 same chat it stays where it is. The last lines of the chat stay visible above
 it: the room it covers is reserved with virtual lines under the last message.
 A float cannot be entered by <C-w>: in the box, <C-k> goes to the chat window;
-<C-h> <C-j> <C-l> move to the window left, below, right of the CHAT window
-(the box stays where it is when there is none). In the chat, <C-j> goes to the
-box when it is open, else it moves to the window below as usual. `i`, `a` and
-`o` in the chat still open the box.
+<C-j> goes to the bar of waiting bots when it is shown (|kcrew-bots-bar|);
+otherwise <C-h> <C-j> <C-l> move to the window left, below, right of the CHAT
+window (the box stays where it is when there is none). In the chat, <C-j>
+goes to the box when it is open, else it moves to the window below as usual.
+`i`, `a` and `o` in the chat still open the box.
 :split, :vsplit, <C-w>s and <C-w>v issued in the box split the chat window,
 and the new window shows the chat; the box stays on the chat window. Files
 opened by Kcrew (`gf` on a reference, the dashboard, `@` references) go to the
 window that already shows the file, in any tab; else to a vertical split on
 the right of the chat window, never in the chat nor in the box.
 With `input.layout = "split"` nothing of this applies.
+
+                                                             *kcrew-bots-bar*
+Under a floating box, a bar shows the other bots that wait for you: an
+approval, a question or unread messages, the most urgent first, as `[ Case -
+approval ]`; what does not fit is counted (`+2`). Its title counts them and
+the conversations that run. The bot of the box is left out: what it waits for
+is in front of you. The bar is redrawn when the bots or the sessions change
+(no polling), and hidden when no other bot waits; the box moves up when it
+shows. In the bar:
+
+  <Tab> <S-Tab>   next / previous bot
+  <CR>            show that bot in the chat window and write to it
+  b               the bots picker (|:Kcrew| bots)
+  <C-k> q <Esc>   back to the box
+  <C-h> <C-j> <C-l>  the window left, below, right of the chat window
+
+`input.bots_bar = false` turns it off.
 
                                                                  *kcrew-files*
 Typing `@` at the start of a line or after a space, then a character, opens a

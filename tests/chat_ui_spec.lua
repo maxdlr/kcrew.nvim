@@ -393,6 +393,30 @@ describe("kcrew.ui.chat", function()
 		assert.is_truthy(vim.api.nvim_buf_get_name(0):find("/input", 1, true))
 	end)
 
+	it("fits a wide table in the narrowest window that shows the chat, in any tab", function()
+		local cells = "| 1 | " .. string.rep("word ", 30) .. "| " .. string.rep("text ", 30) .. "|"
+		replies = { page({ "hello", "| # | Case | Rule |\n|---|---|---|\n" .. cells }) }
+		vim.o.columns = 200
+		local buf = open()
+		vim.cmd("tabnew")
+		vim.cmd("vsplit")
+		local narrow = vim.api.nvim_get_current_win()
+		vim.api.nvim_win_set_width(narrow, 90)
+		vim.api.nvim_win_set_buf(narrow, buf)
+		vim.api.nvim_exec_autocmds("WinResized", {})
+		local text = vim.api.nvim_win_get_width(narrow) - vim.fn.getwininfo(narrow)[1].textoff
+		support.wait(function()
+			for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+				if line:match("^|") and vim.api.nvim_strwidth(line) > text then
+					return false
+				end
+			end
+			return true
+		end)
+		vim.cmd("silent! tabonly")
+		vim.o.columns = 80
+	end)
+
 	it("opens the input with o too", function()
 		open()
 		vim.api.nvim_feedkeys("o", "x", false)
