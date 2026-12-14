@@ -59,28 +59,11 @@ describe("kcrew.ui.input Esc and history", function()
 	end
 
 	describe("<Esc> in Normal mode", function()
-		it("stops a busy chat through the stop path", function()
+		it("never stops a turn: <C-c> does", function()
 			normal("mate")
 			chats.get("mate").running = true
 			press("<Esc>")
-			assert.are.same({ "mate" }, stopped)
-		end)
-
-		it("does nothing to an idle chat", function()
-			normal("mate")
-			press("<Esc>")
 			assert.are.same({}, stopped)
-		end)
-
-		it("stops the chat of its own input, not another one", function()
-			normal("mate")
-			chats.get("mate").running = true
-			normal("other")
-			press("<Esc>")
-			assert.are.same({}, stopped)
-			chats.get("other").running = true
-			press("<Esc>")
-			assert.are.same({ "other" }, stopped)
 		end)
 	end)
 

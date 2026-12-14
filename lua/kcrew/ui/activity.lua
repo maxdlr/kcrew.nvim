@@ -34,6 +34,7 @@ local INLINE = { sending = true, waiting = true, thinking = true, tool = true }
 ---@class KcrewIndicator
 ---@field buf integer
 ---@field win integer Float window
+---@field rows integer? Lines it shows
 
 ---@type table<integer, KcrewIndicator> Indicator by chat window
 local indicators = {}
@@ -76,45 +77,6 @@ local function entry(item, opts)
 		return what .. " " .. elapsed
 	end
 	return what
-end
-
----Long form: fits `width` by dropping the elapsed time first, then shortening the titles, then showing fewer
----conversations followed by `+N more`.
----@param width integer? Display columns available; nil for no limit
----@return string text Spinner and count, then what each running conversation does; empty when none runs
-function M.running_text(width)
-	local items = sessions.running_items()
-	if #items == 0 then
-		return ""
-	end
-	local head = frame_at(step) .. " " .. running_label(#items)
-	local function build(count, opts)
-		local parts = {}
-		for index = 1, count do
-			table.insert(parts, entry(items[index], opts))
-		end
-		if #parts == 0 then
-			return nil
-		end
-		local more = #items > count and (" +" .. (#items - count) .. " more") or ""
-		return head .. "  " .. table.concat(parts, " | ") .. more
-	end
-	local variants = {
-		{ elapsed = true, title = 24 },
-		{ elapsed = false, title = 24 },
-		{ elapsed = false, title = 16 },
-		{ elapsed = false, title = 10 },
-		{ elapsed = false, title = 6 },
-	}
-	for count = #items, 1, -1 do
-		for _, opts in ipairs(count == #items and variants or { variants[#variants] }) do
-			local text = build(count, opts)
-			if text and (not width or vim.fn.strdisplaywidth(text) <= width) then
-				return text
-			end
-		end
-	end
-	return head
 end
 
 ---Short form, for the statusline and the title: spinner, count and the step of the first conversation.
@@ -200,6 +162,40 @@ function M.shown(win)
 	return indicators[win] ~= nil
 end
 
+---@param win integer Chat window
+---@return integer Rows of the strip of the chat window, none when it shows none
+function M.rows(win)
+	local indicator = indicators[win]
+	return indicator and indicator.rows or 0
+end
+
+---Lines of the strip, at most this many: one per conversation, the last one `+N more` when they do not fit.
+M.MAX_LINES = 5
+
+---@param owner string? Key of the chat whose conversations are listed (its workers); nil for all
+---@param width integer Display columns of a line
+---@param room integer Lines left for them
+---@return string[] One line per running conversation, the oldest turn first; empty when none runs
+function M.running_lines(owner, width, room)
+	local items = sessions.running_items(owner)
+	if #items == 0 or room < 1 then
+		return {}
+	end
+	local shown = #items > room and room - 1 or #items
+	local lines = {}
+	for index = 1, shown do
+		local text = entry(items[index], { elapsed = true, title = 40 }) or "running"
+		table.insert(lines, " " .. format.truncate(frame_at(step) .. " " .. text, width - 1))
+	end
+	if #items > shown then
+		table.insert(
+			lines,
+			" " .. format.truncate(string.format("%s +%d more running", frame_at(step), #items - shown), width - 1)
+		)
+	end
+	return lines
+end
+
 ---Tells the message box that floats over a chat window to leave (or give back) the row of the indicator.
 ---@param win integer Chat window
 function M.reserve(win)
@@ -215,24 +211,23 @@ local function lift_of(win)
 	return box and (vim.api.nvim_win_get_height(box) + 1 + require("kcrew.ui.input.bar").rows(box)) or 0
 end
 
+---Draws the strip above the message box, as wide as the chat window, one line per entry.
 ---@param win integer Chat window
----@param text string
----@param group string
-local function show(win, text, group)
-	local width = vim.fn.strdisplaywidth(text)
+---@param lines { text: string, group: string }[]
+local function show(win, lines)
 	local lift = lift_of(win)
 	local height = vim.api.nvim_win_get_height(win)
 	local available = vim.api.nvim_win_get_width(win)
-	if height < 3 + lift or available < width + 2 then
+	if #lines == 0 or height < 2 + lift + #lines or available < 10 then
 		return close(win)
 	end
 	local config = {
 		relative = "win",
 		win = win,
-		row = height - 1 - lift,
-		col = available - width - 1,
-		width = width,
-		height = 1,
+		row = height - lift - #lines,
+		col = 0,
+		width = available,
+		height = #lines,
 	}
 	local indicator = indicators[win]
 	local created = false
@@ -246,7 +241,7 @@ local function show(win, text, group)
 			vim.tbl_extend("force", config, {
 				style = "minimal",
 				focusable = false,
-				zindex = require("kcrew.ui.input.float").zindex(win, 40),
+				zindex = require("kcrew.ui.input.float").zindex(win),
 				noautocmd = true,
 			})
 		)
@@ -255,10 +250,20 @@ local function show(win, text, group)
 		created = true
 	end
 	vim.api.nvim_win_set_config(indicator.win, config)
-	vim.api.nvim_buf_set_lines(indicator.buf, 0, -1, false, { text })
+	local texts = vim.tbl_map(function(line)
+		return line.text
+	end, lines)
+	vim.api.nvim_buf_set_lines(indicator.buf, 0, -1, false, texts)
 	vim.api.nvim_buf_clear_namespace(indicator.buf, M.NAMESPACE, 0, -1)
-	vim.api.nvim_buf_set_extmark(indicator.buf, M.NAMESPACE, 0, 0, { end_col = #text, hl_group = group })
-	if created then
+	for row, line in ipairs(lines) do
+		vim.api.nvim_buf_set_extmark(indicator.buf, M.NAMESPACE, row - 1, 0, {
+			end_col = #line.text,
+			hl_group = line.group,
+		})
+	end
+	local grew = indicator.rows ~= #lines
+	indicator.rows = #lines
+	if created or grew then
 		M.reserve(win)
 	end
 end
@@ -270,15 +275,23 @@ function M.paint()
 	local running = sessions.running_count()
 	local busy = running > 0
 	require("kcrew.ui.chat").each_window(function(slug, win)
-		local phase = chats.phase(chats.get(slug))
+		local chat = chats.get(slug)
+		local phase = chats.phase(chat)
 		local inline = paint_inline(vim.api.nvim_win_get_buf(win), slug, phase, step)
 		busy = busy or phase ~= nil
+		local lines = {}
 		if phase and not inline then
+			local text, group = M.text(phase, step)
+			table.insert(lines, { text = text, group = group })
+		end
+		local width = vim.api.nvim_win_get_width(win) - 1
+		local owner = chat.slot_key or slug
+		for _, text in ipairs(M.running_lines(owner, width, M.MAX_LINES - #lines)) do
+			table.insert(lines, { text = text, group = "KcrewRunning" })
+		end
+		if #lines > 0 then
 			seen[win] = true
-			show(win, M.text(phase, step, running))
-		elseif running > 0 then
-			seen[win] = true
-			show(win, string.format(" %s ", M.running_text(vim.api.nvim_win_get_width(win) - 4)), "KcrewRunning")
+			show(win, lines)
 		end
 	end)
 	if running > 0 or shown_running > 0 then

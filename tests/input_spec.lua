@@ -69,7 +69,6 @@ describe("kcrew.ui.input", function()
 			"i<C-CR>",
 			"i<C-s>",
 			"n<C-c>",
-			"n<Esc>",
 			"n<Up>",
 			"n<Down>",
 			"nq",
@@ -77,6 +76,7 @@ describe("kcrew.ui.input", function()
 			assert.is_true(seen[key:lower()], key)
 		end
 		assert.is_nil(seen["i<c-c>"])
+		assert.is_nil(seen["n<esc>"], "<Esc> keeps its own job: <C-c> stops")
 	end)
 
 	it("sends the whole draft and empties it", function()

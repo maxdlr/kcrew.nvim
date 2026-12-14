@@ -374,11 +374,6 @@ local function arrow(buf, step, edge)
 	vim.cmd.normal({ vim.v.count1 .. (step > 0 and "k" or "j"), bang = true })
 end
 
----Runs what `<Esc>` does in Normal mode outside the box (a mapping such as `:nohlsearch`).
-local function plain_escape()
-	global_key("<Esc>", function() end)
-end
-
 ---Scrolls the chat an input window answers by 8 lines, the cursor of the input staying where it is. Scrolling up
 ---takes the cursor of the chat off its last line, where the chat follows new messages (a redraw would scroll it
 ---back); scrolling back down to the end puts it there again.
@@ -511,13 +506,6 @@ local function keymaps(buf)
 		if id then
 			require("kcrew.ui.chat").stop(id.key)
 		end
-	end, "stop the turn")
-	map("n", "<Esc>", function()
-		local id = M.identity(buf)
-		if id and vim.fn.pumvisible() == 0 and chats.busy(id.key) then
-			return require("kcrew.ui.chat").stop(id.key)
-		end
-		plain_escape()
 	end, "stop the turn")
 	map("n", "<Up>", function()
 		arrow(buf, 1, function(row)

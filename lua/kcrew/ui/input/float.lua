@@ -27,12 +27,16 @@ function M.of_chat(chat_win)
 	return nil
 end
 
+---Layer of the box, its bar and its strip over a chat window that does not float: under the floats of every
+---other plugin (snacks zen is 40, most are 50), which cover them as they cover the chat window.
+M.LAYER = 20
+
 ---@param chat_win integer
----@param base integer Layer wanted over a chat window that does not float
----@return integer Layer above the chat window when it floats itself (a zen or zoom window)
-function M.zindex(chat_win, base)
+---@return integer Layer of what kcrew draws over the chat window: just above it when it floats (a zen or zoom
+---window), else `LAYER`
+function M.zindex(chat_win)
 	local zindex = vim.api.nvim_win_get_config(chat_win).zindex
-	return zindex and math.max(base, zindex + 1) or base
+	return zindex and zindex + 1 or M.LAYER
 end
 
 ---@param chat_win integer
@@ -50,7 +54,7 @@ local function geometry(chat_win, height, lift)
 		height = height,
 		row = math.max(0, room - height - 1),
 		col = 0,
-		zindex = M.zindex(chat_win, 50),
+		zindex = M.zindex(chat_win),
 	}
 end
 
@@ -136,7 +140,7 @@ function M.pad(buf)
 	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
 		local box = M.of_chat(win)
 		if box then
-			local strip = require("kcrew.ui.activity").shown(win) and 1 or 0
+			local strip = require("kcrew.ui.activity").rows(win)
 			local bar = require("kcrew.ui.input.bar").rows(box)
 			total = math.max(total, vim.api.nvim_win_get_height(box) + 1 + strip + bar)
 			table.insert(wins, win)

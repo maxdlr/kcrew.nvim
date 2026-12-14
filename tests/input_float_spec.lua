@@ -512,6 +512,41 @@ describe("kcrew.ui.input floating over its chat window", function()
 			assert.are.equal(box, float.of_chat(chat_win))
 		end)
 
+		it("shows in each chat only the sessions it created, one line each, above the box", function()
+			local mate_win = open_chat("mate")
+			local mate_box = open_box(mate_win)
+			vim.api.nvim_set_current_win(mate_win)
+			vim.cmd("vsplit")
+			local zed_win = open_chat("zed")
+			local activity = require("kcrew.ui.activity")
+			local sessions = require("kcrew.core.sessions")
+			local mate_key = chats.get("mate").slot_key
+			assert.is_truthy(mate_key)
+			sessions.apply_slots({
+				w1 = { running = true, dm = false, title = "first worker", created_by = mate_key },
+				w2 = { running = true, dm = false, title = "second worker", created_by = mate_key },
+				other = { running = true, dm = false, title = "not mate's", created_by = "someone-else" },
+			})
+			activity.paint()
+			assert.are.equal(2, activity.rows(mate_win))
+			assert.are.equal(0, activity.rows(zed_win))
+			local strip
+			for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+				local config = vim.api.nvim_win_get_config(win)
+				if config.relative ~= "" and config.win == mate_win and win ~= mate_box and config.height == 2 then
+					strip = win
+				end
+			end
+			assert.is_truthy(strip)
+			local text = table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(strip), 0, -1, false), "\n")
+			assert.is_truthy(text:find("first worker", 1, true))
+			assert.is_truthy(text:find("second worker", 1, true))
+			assert.is_nil(text:find("not mate's", 1, true))
+			assert.are.equal(vim.api.nvim_win_get_width(mate_win), vim.api.nvim_win_get_config(strip).width)
+			sessions.reset()
+			activity.paint()
+		end)
+
 		it("]b and [b in the box change the bot of the chat window and of the box together", function()
 			local chat_win = open_chat("mate")
 			local box = open_box(chat_win)
@@ -562,6 +597,36 @@ describe("kcrew.ui.input floating over its chat window", function()
 			vim.api.nvim_set_current_win(box)
 			assert.are.same({ "mate" }, marked)
 			vim.api.nvim_win_close(other, true)
+		end)
+
+		it("in zen on the right split: the box of the left chat stays under the zen, tables fit the zen", function()
+			vim.o.columns = 200
+			local left = open_chat("mate")
+			local left_box = open_box(left)
+			vim.api.nvim_set_current_win(left)
+			vim.cmd("vsplit")
+			local right = open_chat("zed")
+			input.open("zed")
+			vim.cmd.stopinsert()
+			assert.is_truthy(float.of_chat(right))
+			vim.api.nvim_set_current_win(right)
+			local buf = vim.api.nvim_win_get_buf(right)
+			local zen = vim.api.nvim_open_win(buf, true, {
+				relative = "editor",
+				row = 1,
+				col = 40,
+				width = 120,
+				height = 20,
+				zindex = 40,
+			})
+			assert.is_true(vim.api.nvim_win_get_config(left_box).zindex < 40)
+			local zed_box = float.of_chat(zen) --[[@as integer]]
+			assert.is_true(vim.api.nvim_win_get_config(zed_box).zindex > 40)
+			ui.render(buf)
+			local text = vim.api.nvim_win_get_width(zen) - vim.fn.getwininfo(zen)[1].textoff
+			assert.are.equal(tostring(text), require("kcrew.ui.chat.state").views[buf].layout_key)
+			vim.api.nvim_win_close(zen, true)
+			vim.o.columns = 80
 		end)
 
 		it("stays on its window when you move to another split of the same chat", function()

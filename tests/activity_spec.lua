@@ -253,9 +253,14 @@ describe("loading states", function()
 		local function run(count)
 			local slots = {}
 			for index = 1, count do
-				slots["chat-" .. index] = { running = true, dm = false }
+				slots["chat-" .. index] = { running = true, dm = false, created_by = "slot-mate" }
 			end
 			sessions.apply_slots(slots)
+		end
+
+		---@return string Lines of the strip of the chat of mate
+		local function lines()
+			return table.concat(activity.running_lines("slot-mate", 200, activity.MAX_LINES), "\n")
 		end
 
 		before_each(function()
@@ -290,16 +295,16 @@ describe("loading states", function()
 		end)
 
 		it("is empty while nothing runs", function()
-			assert.are.equal("", activity.running_text())
+			assert.are.equal("", lines())
 			assert.is_false(activity.paint())
 		end)
 
-		it("shows a spinner and the count, and keeps the animation going", function()
+		it("shows one line per session with a spinner, and keeps the animation going", function()
 			run(2)
-			assert.is_truthy(activity.running_text():find("2 running", 1, true))
-			local first = activity.running_text()
+			assert.are.equal(2, #activity.running_lines("slot-mate", 200, 5))
+			local first = lines()
 			assert.is_true(activity.paint())
-			assert.are_not.equal(first, activity.running_text())
+			assert.are_not.equal(first, lines())
 		end)
 
 		it("floats over the chat while a conversation runs, and goes away when none does", function()
@@ -379,7 +384,7 @@ describe("loading states", function()
 		it("uses ASCII frames when icons are ascii", function()
 			require("kcrew.config").get().style.icons = "ascii"
 			run(1)
-			assert.is_truthy(activity.running_text():find("^[|/\\-] 1 running$"))
+			assert.is_truthy(lines():find("^ [|/\\-] running$"))
 		end)
 	end)
 

@@ -31,6 +31,7 @@ local M = {}
 ---@field approval KcrewApproval? Tool call waiting for a decision
 ---@field title string Title of the conversation, empty when unknown
 ---@field started integer? Epoch seconds the running turn began, when the gateway stamps it
+---@field created_by string Key of the conversation that created this one (a bot's DM for its workers), "" for none
 
 ---@param value any
 ---@return string
@@ -113,6 +114,7 @@ function M.decode_slots(payload)
 						and math.floor(row.run_started_ts)
 					or nil,
 				approval = row.pending_approval == true and approvals.decode(row.pending_approval_info) or nil,
+				created_by = text(row.created_by),
 			}
 		end
 	end

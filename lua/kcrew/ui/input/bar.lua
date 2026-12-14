@@ -274,7 +274,7 @@ function M.place(box)
 		col = 0,
 		width = width,
 		height = 1,
-		zindex = require("kcrew.ui.input.float").zindex(chat_win, 50),
+		zindex = require("kcrew.ui.input.float").zindex(chat_win),
 		title = { { title(#waiting), "FloatTitle" } },
 		title_pos = "left",
 	})

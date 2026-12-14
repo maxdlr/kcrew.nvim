@@ -27,8 +27,28 @@ local M = {}
 ---@field step string? What it does now, when known
 ---@field started integer? Epoch seconds the turn began
 
----@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession?, running: integer, slots: table<string, KcrewRunningSlot>, steps: table<string, KcrewStep> }
-local state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {} }
+---@type { list: KcrewSession[], loaded_at: integer?, closed: KcrewClosedSession?, running: integer, slots: table<string, KcrewRunningSlot>, steps: table<string, KcrewStep>, parents: table<string, string> }
+local state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {}, parents = {} }
+
+---Generations followed up from a conversation to its creator, against a loop in the data.
+local MAX_DEPTH = 8
+
+---@param key string
+---@param owner string
+---@return boolean Whether `owner` created `key`, or created the one that did, and so on
+local function descends_from(key, owner)
+	local parent = state.parents[key]
+	for _ = 1, MAX_DEPTH do
+		if not parent or parent == "" then
+			return false
+		end
+		if parent == owner then
+			return true
+		end
+		parent = state.parents[parent]
+	end
+	return false
+end
 
 ---@return integer Conversations (not a bot's own chat) with a turn in progress
 function M.running_count()
@@ -93,12 +113,16 @@ local function step_text(slot, step)
 	return status ~= "" and status or nil
 end
 
+---@param owner string? Key of a conversation: only those it created, directly or through its workers
 ---@return KcrewRunningItem[] Running conversations (not a bot's own chat), the oldest turn first
-function M.running_items()
+function M.running_items(owner)
 	local items = {}
 	for key, slot in pairs(state.slots) do
-		local title = slot.title ~= "" and slot.title or M.title(key) or ""
-		table.insert(items, { key = key, title = title, step = step_text(slot, state.steps[key]), started = slot.started })
+		if not owner or descends_from(key, owner) then
+			local title = slot.title ~= "" and slot.title or M.title(key) or ""
+			local step = step_text(slot, state.steps[key])
+			table.insert(items, { key = key, title = title, step = step, started = slot.started })
+		end
 	end
 	table.sort(items, function(a, b)
 		if (a.started or math.huge) ~= (b.started or math.huge) then
@@ -191,8 +215,9 @@ end
 
 ---@param slots table<string, KcrewSlotState> Decoded `slots` frame
 function M.apply_slots(slots)
-	local running, current = 0, {}
+	local running, current, parents = 0, {}, {}
 	for key, slot in pairs(slots) do
+		parents[key] = slot.created_by
 		if slot.running and not slot.dm then
 			running = running + 1
 			current[key] = {
@@ -203,7 +228,7 @@ function M.apply_slots(slots)
 			}
 		end
 	end
-	state.slots = current
+	state.slots, state.parents = current, parents
 	for key in pairs(state.steps) do
 		if not (slots[key] and slots[key].running) then
 			state.steps[key] = nil
@@ -369,7 +394,7 @@ function M.resume(cb)
 end
 
 function M.reset()
-	state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {} }
+	state = { list = {}, loaded_at = nil, closed = nil, running = 0, slots = {}, steps = {}, parents = {} }
 end
 
 return M

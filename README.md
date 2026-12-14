@@ -136,7 +136,7 @@ Floats over the bottom of its chat and grows with the text.
 | Send                                          | `<CR>` (Insert), `<C-CR>`, `<C-s>` |
 | New line                                      | `<S-CR>`, `<M-CR>`           |
 | Chat menu                                     | `<CR>` (Normal)              |
-| Stop the turn                                 | `<C-c>`, `<Esc>` (Normal)    |
+| Stop the turn                                 | `<C-c>`                      |
 | Previous / next message you sent              | `<Up>` / `<Down>` (Normal)   |
 | Scroll the chat by 8 lines                    | `<PageUp>` / `<PageDown>`    |
 | Next / previous bot (chat and box together)   | `]b` / `[b` (Normal)         |
@@ -165,7 +165,7 @@ Under the message box, the other bots that wait for you (hidden when none does).
 | Markdown: aligned tables, highlighted code blocks               |
 | Your messages on their own background, between two rules        |
 | Tool calls as one-line pills                                    |
-| Running strip: steps and elapsed time of every running turn     |
+| Running strip: one line per worker of the chat (5 at most)      |
 | Notifications on reply, approval, question; unread markers      |
 | Dashboard, details and usage as centered floats                 |
 | Menus and floats give back the window, cursor and mode          |

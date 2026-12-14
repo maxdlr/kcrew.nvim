@@ -28,19 +28,24 @@ describe("running indicator", function()
 		activity.reset()
 	end)
 
-	describe("long form", function()
-		it("is empty when nothing runs", function()
-			assert.are.equal("", activity.running_text())
+	---@return string All the lines of the strip, for every chat
+	local function lines()
+		return table.concat(activity.running_lines(nil, 200, activity.MAX_LINES), "\n")
+	end
+
+	describe("strip lines", function()
+		it("are none when nothing runs", function()
+			assert.are.same({}, activity.running_lines(nil, 200, 5))
 			assert.are.equal("", activity.running_short())
 		end)
 
-		it("shows the title, the step and the elapsed time of one session", function()
+		it("show the title, the step and the elapsed time of one session", function()
 			sessions.apply_slots({ a = slot({ title = "fixes cleanup", started = os.time() - 72 }) })
 			sessions.note("a", "tool", { id = "t1", title = "Run tests" })
-			assert.is_truthy(activity.running_text():find("^[|/\\-] 1 running  fixes cleanup: Run tests 1m1[23]s$"))
+			assert.is_truthy(lines():find("^ [|/\\-] fixes cleanup: Run tests 1m1[23]s$"))
 		end)
 
-		it("lists three sessions, the oldest turn first", function()
+		it("give one line per session, the oldest turn first", function()
 			local now = os.time()
 			sessions.apply_slots({
 				c = slot({ title = "third", started = now - 5 }),
@@ -49,65 +54,50 @@ describe("running indicator", function()
 			})
 			sessions.note("b", "status", "Thinking…")
 			sessions.note("c", "writing")
-			local text = activity.running_text()
-			assert.is_truthy(text:find("3 running  first 1m30s | second: Thinking 20s | third: writing 5s", 1, true))
+			local shown = activity.running_lines(nil, 200, 5)
+			assert.are.equal(3, #shown)
+			assert.is_truthy(shown[1]:find("first 1m30s$"))
+			assert.is_truthy(shown[2]:find("second: Thinking 20s$"))
+			assert.is_truthy(shown[3]:find("third: writing 5s$"))
 		end)
 
-		it("shows only the title when the step is unknown, and the step when the title is", function()
-			sessions.apply_slots({ a = slot({ title = "only title" }), b = slot({}) })
-			sessions.note("b", "status", "Thinking…")
-			assert.is_truthy(activity.running_text():find("2 running  only title | Thinking$"))
+		it("keep five lines at most, the last one counting the rest", function()
+			local rows = {}
+			for index = 1, 7 do
+				rows["k" .. index] = slot({ title = "s" .. index, started = os.time() - 100 + index })
+			end
+			sessions.apply_slots(rows)
+			local shown = activity.running_lines(nil, 200, 5)
+			assert.are.equal(5, #shown)
+			assert.is_truthy(shown[4]:find("s4", 1, true))
+			assert.is_truthy(shown[5]:find("+3 more running", 1, true))
 		end)
 
-		it("shows the count alone when nothing else is known", function()
-			sessions.apply_slots({ a = slot(), b = slot() })
-			assert.is_truthy(activity.running_text():find("^[|/\\-] 2 running$"))
+		it("are cut to the width of the window", function()
+			sessions.apply_slots({ a = slot({ title = string.rep("long ", 20) }) })
+			for _, line in ipairs(activity.running_lines(nil, 30, 5)) do
+				assert.is_true(vim.api.nvim_strwidth(line) <= 30, line)
+			end
 		end)
 
-		it("says what waits for the user over the tool", function()
+		it("list only the conversations a chat created, directly or through its workers", function()
+			sessions.apply_slots({
+				w1 = slot({ title = "worker of mate", created_by = "dm-mate" }),
+				w2 = slot({ title = "worker of its worker", created_by = "w1" }),
+				c1 = slot({ title = "worker of case", created_by = "dm-case" }),
+				mine = slot({ title = "my own tab", created_by = "" }),
+			})
+			local text = table.concat(activity.running_lines("dm-mate", 200, 5), "\n")
+			assert.is_truthy(text:find("worker of mate", 1, true))
+			assert.is_truthy(text:find("worker of its worker", 1, true))
+			assert.is_nil(text:find("case", 1, true))
+			assert.is_nil(text:find("my own tab", 1, true))
+		end)
+
+		it("show what waits for the user over the tool", function()
 			sessions.apply_slots({ a = slot({ title = "t", pending_approval = true }) })
 			sessions.note("a", "tool", { id = "t1", title = "ls" })
-			assert.is_truthy(activity.running_text():find("t: needs approval", 1, true))
-		end)
-
-		describe("fitting the width", function()
-			local function three()
-				local now = os.time()
-				sessions.apply_slots({
-					a = slot({ title = "fixes parser cleanup", started = now - 72 }),
-					b = slot({ title = "research", started = now - 50 }),
-					c = slot({ title = "release notes draft", started = now - 20 }),
-				})
-				sessions.note("a", "tool", { id = "t", title = "Run the whole test suite" })
-				sessions.note("b", "status", "Thinking…")
-				sessions.note("c", "writing")
-			end
-
-			it("drops the elapsed time first", function()
-				three()
-				local full = activity.running_text()
-				assert.is_truthy(full:find("1m12s", 1, true))
-				local text = activity.running_text(vim.fn.strdisplaywidth(full) - 1)
-				assert.is_nil(text:find("%d+s"))
-				assert.is_truthy(text:find("fixes parser cleanup", 1, true))
-			end)
-
-			it("shortens the titles next", function()
-				three()
-				local text = activity.running_text(100)
-				assert.is_true(vim.fn.strdisplaywidth(text) <= 100)
-				assert.is_truthy(text:find("3 running", 1, true))
-				assert.is_nil(text:find("more", 1, true))
-				assert.is_nil(text:find("fixes parser cleanup", 1, true))
-			end)
-
-			it("shows +N more at last, and the count alone when even that does not fit", function()
-				three()
-				local text = activity.running_text(50)
-				assert.is_true(vim.fn.strdisplaywidth(text) <= 50)
-				assert.is_truthy(text:find("%+%d more"))
-				assert.is_truthy(activity.running_text(5):find("^[|/\\-] 3 running$"))
-			end)
+			assert.is_truthy(lines():find("t: needs approval", 1, true))
 		end)
 	end)
 
@@ -131,36 +121,45 @@ describe("running indicator", function()
 			sessions.apply_slots({ a = slot({ title = "t" }) })
 			sessions.note("a", "status", "Thinking…")
 			sessions.note("a", "tool", { id = "t1", title = "Run tests" })
-			assert.is_truthy(activity.running_text():find("t: Run tests", 1, true))
+			assert.is_truthy(lines():find("t: Run tests", 1, true))
 			sessions.note("a", "tool_done", "other")
-			assert.is_truthy(activity.running_text():find("t: Run tests", 1, true))
+			assert.is_truthy(lines():find("t: Run tests", 1, true))
 			sessions.note("a", "tool_done", "t1")
-			assert.is_truthy(activity.running_text():find("t: Thinking", 1, true))
+			assert.is_truthy(lines():find("t: Thinking", 1, true))
 		end)
 
 		it("forgets the step when the turn ends", function()
 			sessions.apply_slots({ a = slot({ title = "t" }) })
 			sessions.note("a", "tool", { id = "t1", title = "Run tests" })
 			sessions.note("a", "done")
-			assert.is_nil(activity.running_text():find("Run tests", 1, true))
+			assert.is_nil(lines():find("Run tests", 1, true))
 			sessions.note("a", "tool", { id = "t2", title = "Other" })
 			sessions.apply_slots({ a = slot({ running = false }) })
 			sessions.apply_slots({ a = slot({ title = "t" }) })
-			assert.is_nil(activity.running_text():find("Other", 1, true))
+			assert.is_nil(lines():find("Other", 1, true))
 		end)
 
 		it("does not list a bot's own chat", function()
 			sessions.apply_slots({ a = slot({ title = "dm", dm = true }) })
-			assert.are.equal("", activity.running_text())
+			assert.are.equal("", lines())
 		end)
 	end)
 
 	describe("slot rows", function()
 		it("carry the title and the start of the turn", function()
 			local slots = require("kcrew.api.members").decode_slots({
-				{ key = "k", title = "Work", running = true, run_started_ts = 1796993631.088, unread_ts = "" },
+				{
+					key = "k",
+					title = "Work",
+					running = true,
+					run_started_ts = 1796993631.088,
+					unread_ts = "",
+					created_by = "member-mate.x",
+				},
 				{ key = "i", title = "Idle", running = false, run_started_ts = 1796993631.088, unread_ts = "" },
 			})
+			assert.are.equal("member-mate.x", slots.k.created_by)
+			assert.are.equal("", slots.i.created_by)
 			assert.are.equal("Work", slots.k.title)
 			assert.are.equal(1796993631, slots.k.started)
 			assert.is_nil(slots.i.started)
@@ -220,17 +219,17 @@ describe("running indicator", function()
 			sessions.apply_slots({ ["chat-9"] = slot({ title = "research", started = os.time() - 30 }) })
 			server.send_text(vim.json.encode({ type = "chat_status", data = { slot = "chat-9", status = "Thinking…" } }))
 			support.wait(function()
-				return activity.running_text():find("research: Thinking", 1, true) ~= nil
+				return lines():find("research: Thinking", 1, true) ~= nil
 			end)
 			server.send_text(
 				vim.json.encode({ type = "tool_call", data = { slot = "chat-9", tool = "Run tests", tool_call_id = "t1" } })
 			)
 			support.wait(function()
-				return activity.running_text():find("research: Run tests", 1, true) ~= nil
+				return lines():find("research: Run tests", 1, true) ~= nil
 			end)
 			server.send_text(vim.json.encode({ type = "chat_done", data = { slot = "chat-9" } }))
 			support.wait(function()
-				return activity.running_text():find("Run tests", 1, true) == nil
+				return lines():find("Run tests", 1, true) == nil
 			end)
 			assert.are.equal(reads, synced)
 		end)

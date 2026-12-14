@@ -366,28 +366,26 @@ hyphens) and a key of `chat.keys`. They act on the chat of the current buffer.
 `chat.keys` maps buffer-locally in the chats only. An unknown name warns once.
 
 In the message box: <CR> sends in Insert mode and, in Normal mode, opens the
-menu of the chat beside it. <S-CR> or <M-CR>
-starts a new line (<S-CR> needs a terminal that tells it apart from <CR>: kitty,
-WezTerm, Ghostty or iTerm2 with the extended keyboard protocol; <M-CR> works in
-most terminals). <C-h> <C-j> <C-k> <C-l> go to the window on the left, below,
-above, right (Insert mode is left first; smart-splits is used when installed;
-see `input.window_keys`, which gives <C-j> back its new line). The box is
-bound to one chat and its title bar names it: it follows the chat window to
-another bot, and closes with it. A message is refused if the chat beside the
-box is not the one the box is for. <C-CR> and <C-s> also send, <C-c> and, in
-Normal mode, <Esc> stop the turn (<Esc> does its usual job when the bot is
-idle), `q` closes (the draft is kept). In Normal mode, <Up> on the first line
-shows the previous message you sent to this bot (again for older ones), <Down>
-on the last line goes back toward the newest and then to the draft you had
-before. Typing in a recalled message makes it your draft; leaving the box ends
-the browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
-<PageDown> scroll the chat by 8 lines, in Insert and Normal mode,
-without leaving the box. Scrolling up stops following new messages until
-you scroll back down to the end. Entering the box puts you in Insert mode;
-going back
-to the chat puts you in Normal mode. In Normal mode, ]b and [b show the next
-or previous bot in the chat window and leave you in its box, writing to it
-(not Neovim's default `:bnext`, which would load a chat in the box window).
+menu of the chat beside it. <S-CR> or <M-CR> starts a new line (<S-CR> needs a
+terminal that tells it apart from <CR>: kitty, WezTerm, Ghostty or iTerm2 with
+the extended keyboard protocol; <M-CR> works in most terminals). <C-h> <C-j>
+<C-k> <C-l> go to the window on the left, below, above, right (Insert mode is
+left first; smart-splits is used when installed; see `input.window_keys`,
+which gives <C-j> back its new line). The box is bound to one chat and its
+title bar names it: it follows the chat window to another bot, and closes with
+it. A message is refused if the chat beside the box is not the one the box is
+for. <C-CR> and <C-s> also send, <C-c> stops the turn (<Esc> never does), `q`
+closes (the draft is kept). In Normal mode, <Up> on the first line shows the
+previous message you sent to this bot (again for older ones), <Down> on the
+last line goes back toward the newest and then to the draft you had before.
+Typing in a recalled message makes it your draft; leaving the box ends the
+browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
+<PageDown> scroll the chat by 8 lines, in Insert and Normal mode, without
+leaving the box. Scrolling up stops following new messages until you scroll
+back down to the end. Entering the box puts you in Insert mode; going back to
+the chat puts you in Normal mode. In Normal mode, ]b and [b show the next or
+previous bot in the chat window and leave you in its box, writing to it (not
+Neovim's default `:bnext`, which would load a chat in the box window).
 
                                                           *kcrew-input-float*
 With `input.layout = "float"` (default) the message box is a floating window
@@ -398,7 +396,10 @@ another tab or shows another bot, and closes when no window shows its chat any
 more. When you enter a floating window that shows the chat (snacks zen or
 zoom, or any other plugin's), the box moves to its bottom, above it, and
 comes back when you leave it or it closes. Between two plain windows of the
-same chat it stays where it is. The last lines of the chat stay visible above
+same chat it stays where it is. Over a plain window, the box, its bar and its
+strip sit under the floats of the other plugins, so a zen window covers the
+boxes of the other chats; the chat window behind a zen window does not count
+for the width of the tables. The last lines of the chat stay visible above
 it: the room it covers is reserved with virtual lines under the last message.
 A float cannot be entered by <C-w>: in the box, <C-k> goes to the chat window;
 <C-j> goes to the bar of waiting bots when it is shown (|kcrew-bots-bar|);
@@ -648,23 +649,27 @@ chat, for a tab or window title.
 
 While background work runs (conversations of a bot with a turn in progress),
 both add a moving spinner and a count, for example `⠋ 2 running: Run tests`
-(short form: the step of the oldest running conversation). The chat shows the
-long form in its activity line, on one line:
+(short form: the step of the oldest running conversation; these count all of
+them). A chat lists only the conversations it created, directly or through
+their own workers (the `created_by` of the gateway): a bot's chat shows its
+workers, not those of another bot. One line per conversation, as wide as the
+window, the oldest turn first, at most 5 lines; the fifth says `+N more
+running` when there are more:
 >
-    ⠋ 2 running  fixes cleanup: Run tests 1m12s | research: thinking 20s
+     ⠋ fixes cleanup: Run tests 1m12s
+     ⠋ research: thinking 20s
 <
-With the message box floating over the chat, the line sits on the row just
-above the box, and the chat keeps one more row free under its last line.
+With the message box floating over the chat, the lines sit just above the
+box, and the chat keeps as many rows free under its last line.
 A chat that is long to draw again (older than the window, a new width) keeps
 what it showed and says `Loading…` at the right of its first visible line; the
 cursor and the windows stay free meanwhile.
 Each conversation shows its title, its step (the tool that runs, `writing`,
 the status the bot gives, `needs approval`, `needs your answer`) and the time
-since its turn began; what is not known is left out. The line fits the width
-of the window: the time goes first, then the titles are shortened, then fewer
-conversations are shown, followed by `+N more`. The statusline and
-`require("kcrew").title()` always use the short form. It disappears when
-nothing runs. Steps come from the frames of the live connection (they arrive
+since its turn began; what is not known is left out, and a line too long is
+cut at the width of the window. The statusline and `require("kcrew").title()`
+always use the short form. The lines disappear when nothing of the chat runs.
+Steps come from the frames of the live connection (they arrive
 for every conversation, open or not), titles and start times from the slot
 list; nothing is polled while the connection is open, and the conversations
 are read by polling only while it is down.

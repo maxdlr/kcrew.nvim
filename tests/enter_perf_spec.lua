@@ -204,7 +204,7 @@ describe("entering a conversation", function()
 			local strip
 			for _, win in ipairs(vim.api.nvim_list_wins()) do
 				local config = vim.api.nvim_win_get_config(win)
-				if config.relative == "win" and config.win == chat.win and win ~= box and config.height == 1 then
+				if config.relative == "win" and config.win == chat.win and win ~= box and config.height == #items then
 					strip = config
 				end
 			end
@@ -213,7 +213,7 @@ describe("entering a conversation", function()
 			assert.is_true(row_of(strip) < box_top)
 			local after =
 				vim.api.nvim_buf_get_extmarks(chat.buf, require("kcrew.ui.input.float").PAD, 0, -1, { details = true })
-			assert.are.equal(#before[1][4].virt_lines + 1, #after[1][4].virt_lines)
+			assert.are.equal(#before[1][4].virt_lines + #items, #after[1][4].virt_lines)
 			items = {}
 			activity.paint()
 			assert.is_false(activity.shown(chat.win))

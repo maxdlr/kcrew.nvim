@@ -191,11 +191,23 @@ end
 
 ---@param buf integer
 ---@return integer? Columns of text of the narrowest window that shows the chat (gutter excluded), in any tab: the
----tables and the pills fit in every one of them
+---tables and the pills fit in every one of them. A plain window behind a floating one that shows the chat (zen)
+---is not seen, so it does not count.
 local function chat_width(buf)
+	local wins = vim.fn.win_findbuf(buf)
+	---@type table<integer, boolean> Tabs where a floating window (a zen or zoom window) shows the chat
+	local zoomed = {}
+	for _, win in ipairs(wins) do
+		if vim.api.nvim_win_get_config(win).relative ~= "" then
+			zoomed[vim.api.nvim_win_get_tabpage(win)] = true
+		end
+	end
 	local width
-	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-		width = math.min(width or math.huge, vim.api.nvim_win_get_width(win) - gutter(win))
+	for _, win in ipairs(wins) do
+		local behind = zoomed[vim.api.nvim_win_get_tabpage(win)] and vim.api.nvim_win_get_config(win).relative == ""
+		if not behind then
+			width = math.min(width or math.huge, vim.api.nvim_win_get_width(win) - gutter(win))
+		end
 	end
 	return width and math.max(width, 20) or nil
 end
