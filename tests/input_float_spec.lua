@@ -599,6 +599,19 @@ describe("kcrew.ui.input floating over its chat window", function()
 			vim.api.nvim_win_close(other, true)
 		end)
 
+		it("does not run :normal from terminal mode when lazygit resizes the windows", function()
+			local chat_win = open_chat("mate")
+			open_box(chat_win)
+			ui.scroll_to_bottom("mate")
+			local get_mode = vim.api.nvim_get_mode
+			vim.api.nvim_get_mode = function()
+				return { mode = "t", blocking = false }
+			end
+			local ok, err = pcall(float.keep_visible, chat_win)
+			vim.api.nvim_get_mode = get_mode
+			assert.is_true(ok, err)
+		end)
+
 		it("in zen on the right split: the box of the left chat stays under the zen, tables fit the zen", function()
 			vim.o.columns = 200
 			local left = open_chat("mate")

@@ -118,13 +118,17 @@ function M.open(chat_win, buf)
 end
 
 ---Keeps the last line of the chat above the box when the cursor is on it: the lines the box covers are virtual
----lines of the buffer, and only `zb` counts them.
+---lines of the buffer, and only `zb` counts them. Skipped in terminal mode (lazygit in a float), where `:normal`
+---cannot run: the next fit, once out of it, does it.
 ---@param win integer Chat window
 function M.keep_visible(win)
+	if vim.api.nvim_get_mode().mode:sub(1, 1) == "t" then
+		return
+	end
 	local buf = vim.api.nvim_win_get_buf(win)
 	if vim.api.nvim_win_get_cursor(win)[1] >= vim.api.nvim_buf_line_count(buf) and M.of_chat(win) then
 		vim.api.nvim_win_call(win, function()
-			vim.cmd("normal! zb")
+			pcall(vim.cmd.normal, { args = { "zb" }, bang = true })
 		end)
 	end
 end
