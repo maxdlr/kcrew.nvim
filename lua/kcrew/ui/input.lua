@@ -379,7 +379,9 @@ local function plain_escape()
 	global_key("<Esc>", function() end)
 end
 
----Scrolls the chat an input window answers by half a screen, the cursor of the input staying where it is.
+---Scrolls the chat an input window answers by 8 lines, the cursor of the input staying where it is. Scrolling up
+---takes the cursor of the chat off its last line, where the chat follows new messages (a redraw would scroll it
+---back); scrolling back down to the end puts it there again.
 ---@param win integer Input window
 ---@param direction 1|-1 1 scrolls down, -1 up
 local function scroll_chat(win, direction)
@@ -389,6 +391,13 @@ local function scroll_chat(win, direction)
 	end
 	vim.api.nvim_win_call(chat_win, function()
 		pcall(vim.cmd.normal, { args = { vim.keycode(direction == 1 and "8<C-e>" or "8<C-y>") }, bang = true })
+		local last = vim.fn.line("$")
+		local cursor = vim.fn.line(".")
+		if direction == -1 and cursor >= last then
+			vim.api.nvim_win_set_cursor(0, { math.max(vim.fn.line("w0"), last - 8, 1), 0 })
+		elseif direction == 1 and vim.fn.line("w$") >= last then
+			vim.api.nvim_win_set_cursor(0, { last, 0 })
+		end
 	end)
 end
 

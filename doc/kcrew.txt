@@ -380,7 +380,9 @@ on the last line goes back toward the newest and then to the draft you had
 before. Typing in a recalled message makes it your draft; leaving the box ends
 the browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
 <PageDown> scroll the chat by 8 lines, in Insert and Normal mode,
-without leaving the box. Entering the box puts you in Insert mode; going back
+without leaving the box. Scrolling up stops following new messages until
+you scroll back down to the end. Entering the box puts you in Insert mode;
+going back
 to the chat puts you in Normal mode. In Normal mode, ]b and [b show the next
 or previous bot in the chat window and leave you in its box, writing to it
 (not Neovim's default `:bnext`, which would load a chat in the box window).
