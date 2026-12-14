@@ -392,10 +392,37 @@ local function scroll_chat(win, direction)
 	end)
 end
 
+---Shows the next (or previous) bot in the chat window of the box or bar you are in, and goes back to the box, now
+---writing to that bot. Not `:bnext` in the box window, which Neovim maps to `]b` by default.
+---@param kind "next"|"prev"
+function M.switch(kind)
+	local origin = vim.api.nvim_get_current_win()
+	local box = require("kcrew.ui.input.bar").box_of(origin) or origin
+	local chat_win = vim.w[box].kcrew_chat_win
+	if not chat_win or not vim.api.nvim_win_is_valid(chat_win) then
+		return
+	end
+	vim.cmd.stopinsert()
+	vim.api.nvim_set_current_win(chat_win)
+	require("kcrew.ui.chat").go(kind, function(slug)
+		M.open(slug)
+	end, function()
+		if vim.api.nvim_win_is_valid(origin) then
+			vim.api.nvim_set_current_win(origin)
+		end
+	end)
+end
+
 local function keymaps(buf)
 	local function map(modes, lhs, fn, desc)
 		vim.keymap.set(modes, lhs, fn, { buffer = buf, silent = true, noremap = true, desc = "Kcrew: " .. desc })
 	end
+	map("n", "]b", function()
+		M.switch("next")
+	end, "next bot, chat and box together")
+	map("n", "[b", function()
+		M.switch("prev")
+	end, "previous bot, chat and box together")
 	local function send()
 		M.send(buf)
 	end

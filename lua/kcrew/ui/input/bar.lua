@@ -203,6 +203,12 @@ local function keymaps(buf)
 	map("b", function()
 		require("kcrew").bots()
 	end, "list of the bots")
+	map("]b", function()
+		require("kcrew.ui.input").switch("next")
+	end, "next bot")
+	map("[b", function()
+		require("kcrew.ui.input").switch("prev")
+	end, "previous bot")
 	for _, lhs in ipairs({ "q", "<Esc>", "<C-k>" }) do
 		map(lhs, back_to_box, "back to the message box")
 	end

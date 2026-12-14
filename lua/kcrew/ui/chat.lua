@@ -925,7 +925,9 @@ function M.stop(slug)
 end
 
 ---@param kind "next"|"prev"|"attention"
-function M.go(kind)
+---@param after fun(slug: string)? Called once the chat of that bot is open
+---@param none fun()? Called when there is no such bot
+function M.go(kind, after, none)
 	local function pick()
 		local from = M.current_slug() or M.last_slug
 		local bot
@@ -936,9 +938,15 @@ function M.go(kind)
 		end
 		if not bot then
 			local text = kind == "attention" and "No other bot is waiting for you." or "There is no other bot."
+			if none then
+				none()
+			end
 			return notify("Bots", text, vim.log.levels.INFO)
 		end
 		M.open(bot.slug)
+		if after then
+			after(bot.slug)
+		end
 	end
 	if kind ~= "attention" and #bots.list() > 0 then
 		return pick()

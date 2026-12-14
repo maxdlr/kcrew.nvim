@@ -139,6 +139,7 @@ Floats over the bottom of its chat and grows with the text.
 | Stop the turn                                 | `<C-c>`, `<Esc>` (Normal)    |
 | Previous / next message you sent              | `<Up>` / `<Down>` (Normal)   |
 | Scroll the chat by 8 lines                    | `<PageUp>` / `<PageDown>`    |
+| Next / previous bot (chat and box together)   | `]b` / `[b` (Normal)         |
 | Move to the window left, below, above, right  | `<C-h>` `<C-j>` `<C-k>` `<C-l>` |
 | Complete `@file`                              | `@`, `<C-f>`                 |
 | Paste an image from the clipboard             | `<C-v>` (Insert), `p` (Normal) |

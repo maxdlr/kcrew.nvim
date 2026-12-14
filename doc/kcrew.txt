@@ -381,7 +381,9 @@ before. Typing in a recalled message makes it your draft; leaving the box ends
 the browsing. Elsewhere in the text the arrows move the cursor. <PageUp> and
 <PageDown> scroll the chat by 8 lines, in Insert and Normal mode,
 without leaving the box. Entering the box puts you in Insert mode; going back
-to the chat puts you in Normal mode.
+to the chat puts you in Normal mode. In Normal mode, ]b and [b show the next
+or previous bot in the chat window and leave you in its box, writing to it
+(not Neovim's default `:bnext`, which would load a chat in the box window).
 
                                                           *kcrew-input-float*
 With `input.layout = "float"` (default) the message box is a floating window
@@ -420,6 +422,7 @@ shows. In the bar:
   <CR>            show that bot in the chat window and write to it
   b               the bots picker (|:Kcrew| bots)
   <C-k> q <Esc>   back to the box
+  ]b [b           next / previous bot, as in the box
   <C-h> <C-j> <C-l>  the window left, below, right of the chat window
 
 `input.bots_bar = false` turns it off.
