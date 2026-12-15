@@ -33,6 +33,9 @@ M.last_slug = nil
 ---@field loading_older boolean
 ---@field unseen boolean? New content arrived while the reader was not at the bottom
 ---@field layout_key string? Window width the last render was made for
+---@field width_last integer? Last width seen, to tell a resize from a swing caused by the gutter
+---@field width_before integer? The width seen before it
+---@field width_lock integer? Width kept while the gutter swings: see `width_for`
 ---@field pending_key string? What the last render showed of the unconfirmed state (placeholder, pending messages)
 ---@field shown KcrewMessage[]? Messages the last render drew
 ---@field active_id string? Answer whose options were drawn as active
@@ -225,9 +228,42 @@ function M.relayout(buf)
 	if not view or not view.rendered or not vim.api.nvim_buf_is_valid(buf) or #vim.fn.win_findbuf(buf) == 0 then
 		return
 	end
-	if view.dirty or view.layout_key ~= layout_key(chat_width(buf)) then
+	if view.dirty or view.layout_key ~= layout_key(M.width_for(buf, view)) then
 		render_smart(buf)
 	end
+end
+
+---Gap, in columns, within which a width that comes back is the same layout.
+local WIDTH_SLACK = 2
+
+---The width a chat is drawn for. The gutter can depend on what is drawn (the number column grows with the line
+---count, a 'statuscolumn' with the relative numbers), and what is drawn on the width: a table that wraps at the
+---edge adds lines, so the width can swing between two values at each draw and the chat flickers. When the width
+---comes back to the one of two draws ago, the narrower of the two is kept until a real resize (past the slack).
+---@param buf integer
+---@param view KcrewView
+---@return integer?
+function M.width_for(buf, view)
+	local width = chat_width(buf)
+	if not width then
+		return nil
+	end
+	local lock = view.width_lock
+	if lock then
+		if math.abs(width - lock) <= WIDTH_SLACK then
+			return lock
+		end
+		view.width_lock = nil
+	end
+	local last, before = view.width_last, view.width_before
+	if last and before and width == before and width ~= last and math.abs(width - last) <= WIDTH_SLACK then
+		view.width_lock = math.min(width, last)
+		return view.width_lock
+	end
+	if width ~= last then
+		view.width_before, view.width_last = last, width
+	end
+	return width
 end
 
 ---@param buf integer
@@ -341,7 +377,7 @@ local function plan(buf, view)
 		placeholder = chats.wants_placeholder(chat),
 		markdown = require("kcrew.config").get().chat.markdown,
 		table_row_lines = require("kcrew.config").get().chat.table_row_lines,
-		width = chat_width(buf),
+		width = M.width_for(buf, view),
 	}
 	local key = table.concat({
 		opts.bot_name,

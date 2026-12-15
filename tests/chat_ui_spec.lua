@@ -511,6 +511,26 @@ describe("kcrew.ui.chat", function()
 		assert.is_true(found, vim.inspect(vim.api.nvim_buf_get_lines(buf, 0, 4, false)))
 	end)
 
+	it("keeps one width when it swings between two close values, and follows a real resize", function()
+		local buf = open()
+		local win = vim.api.nvim_get_current_win()
+		local view = require("kcrew.ui.chat.state").views[buf]
+		local function gutter(signs)
+			vim.wo[win].signcolumn = signs
+			return ui.width_for(buf, view)
+		end
+		local wide = gutter("yes:1")
+		local narrow = gutter("yes:2")
+		assert.are.equal(wide - 2, narrow)
+		assert.are.equal(narrow, gutter("yes:1"))
+		assert.are.equal(narrow, gutter("yes:2"))
+		assert.are.equal(narrow, gutter("yes:1"))
+		vim.cmd("vsplit")
+		assert.is_true(ui.width_for(buf, view) < narrow - 2)
+		vim.cmd("only")
+		vim.wo.signcolumn = "yes:1"
+	end)
+
 	it("opens the input with o too", function()
 		open()
 		vim.api.nvim_feedkeys("o", "x", false)
