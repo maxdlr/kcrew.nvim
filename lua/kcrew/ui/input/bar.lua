@@ -12,7 +12,6 @@ M.ROWS = 2
 local URGENCY = { approval = 1, question = 2, unread = 3 }
 
 ---@type table<string, string>
-local GROUPS = { approval = "KcrewBotApproval", question = "KcrewBotQuestion", unread = "KcrewBotUnread" }
 
 ---@class KcrewBarItem
 ---@field slug string
@@ -93,7 +92,7 @@ function M.layout(waiting, width)
 		end
 		line = (line == "" and " " or line .. "  ") .. chip
 		table.insert(items, { slug = entry.bot.slug, first = start, last = #line })
-		table.insert(marks, { first = start, last = #line, group = GROUPS[entry.reason] })
+		table.insert(marks, { first = start, last = #line, group = require("kcrew.ui.highlights").for_bot(entry.bot.slug) })
 	end
 	return line, items, marks
 end
@@ -193,14 +192,18 @@ local function keymaps(buf)
 			fn(vim.api.nvim_get_current_win())
 		end, { buffer = buf, nowait = true, silent = true, desc = "Kcrew bar: " .. desc })
 	end
-	map("<Tab>", function(win)
-		step(win, 1)
-	end, "next bot")
-	map("<S-Tab>", function(win)
-		step(win, -1)
-	end, "previous bot")
+	for _, lhs in ipairs({ "<Tab>", "l", "<Right>", "w", "e" }) do
+		map(lhs, function(win)
+			step(win, 1)
+		end, "next bot")
+	end
+	for _, lhs in ipairs({ "<S-Tab>", "h", "<Left>", "b", "ge" }) do
+		map(lhs, function(win)
+			step(win, -1)
+		end, "previous bot")
+	end
 	map("<CR>", open_item, "open this bot")
-	map("b", function()
+	map("B", function()
 		require("kcrew").bots()
 	end, "list of the bots")
 	map("]b", function()

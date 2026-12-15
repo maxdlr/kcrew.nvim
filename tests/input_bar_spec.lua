@@ -218,6 +218,31 @@ describe("kcrew.ui.input.bar", function()
 			assert.are.equal(zed, vim.api.nvim_win_get_cursor(win)[2])
 		end)
 
+		it("l, <Right> go to the next bot and h, <Left> to the previous one, like <Tab>", function()
+			local _, box, win = with_bar()
+			vim.api.nvim_set_current_win(box)
+			press("<C-j>")
+			local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, 1, false)[1]
+			local zed = line:find("[ Zed", 1, true) - 1
+			for _, keys in ipairs({ { "l", "h" }, { "<Right>", "<Left>" }, { "w", "b" }, { "e", "ge" } }) do
+				press(keys[1])
+				assert.are.equal(zed, vim.api.nvim_win_get_cursor(win)[2], keys[1])
+				press(keys[2])
+				assert.are.equal(1, vim.api.nvim_win_get_cursor(win)[2], keys[2])
+			end
+		end)
+
+		it("colors each bot with its own color", function()
+			local _, _, win = with_bar()
+			local buf = vim.api.nvim_win_get_buf(win)
+			local groups = {}
+			for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, bar.NAMESPACE, 0, -1, { details = true })) do
+				table.insert(groups, mark[4].hl_group)
+			end
+			local highlights = require("kcrew.ui.highlights")
+			assert.are.same({ highlights.for_bot("case"), highlights.for_bot("zed") }, groups)
+		end)
+
 		it("<CR> shows that bot in the chat window and writes to it", function()
 			local chat_win, box = with_bar()
 			vim.api.nvim_set_current_win(box)
@@ -250,7 +275,7 @@ describe("kcrew.ui.input.bar", function()
 			assert.are.equal(case_win, vim.w[current].kcrew_chat_win)
 		end)
 
-		it("b opens the list of the bots", function()
+		it("B opens the list of the bots", function()
 			local _, box = with_bar()
 			local opened = false
 			require("kcrew").bots = function()
@@ -258,7 +283,7 @@ describe("kcrew.ui.input.bar", function()
 			end
 			vim.api.nvim_set_current_win(box)
 			press("<C-j>")
-			press("b")
+			press("B")
 			assert.is_true(opened)
 		end)
 	end)

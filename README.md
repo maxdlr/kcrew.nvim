@@ -152,9 +152,9 @@ Under the message box, the other bots that wait for you (hidden when none does).
 | Feature                                       | Default key                  |
 | --------------------------------------------- | ---------------------------- |
 | Enter the bar from the message box            | `<C-j>`                      |
-| Next / previous bot                           | `<Tab>` / `<S-Tab>`          |
+| Next / previous bot                           | `<Tab>` `l` `<Right>` `w` `e` / `<S-Tab>` `h` `<Left>` `b` `ge` |
 | Show that bot and write to it                 | `<CR>`                       |
-| Bots picker                                   | `b`                          |
+| Bots picker                                   | `B`                          |
 | Back to the message box                       | `<C-k>`, `q`, `<Esc>`        |
 
 **Display**

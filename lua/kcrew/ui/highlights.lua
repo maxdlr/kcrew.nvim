@@ -88,7 +88,7 @@ end
 ---Block: the background of the first of these groups that has one. Inline code: the color of strings on a faint
 ---`Visual` background, so the two never look alike. Foreground of blocks is left to the treesitter language.
 ---Your messages: 12% of the color of `KcrewUser` over the `Normal` background. Rules under the rows of a table: the
----color of its pipes, never italic (an italic `|` reads as `/`), unlike `Comment` in many colorschemes.
+---color of `Comment` alone, never its italic (an italic `|` reads as `/`).
 ---@return table<string, vim.api.keyset.highlight>
 function M.derive()
 	local block = { link = "ColorColumn" }
@@ -107,10 +107,8 @@ function M.derive()
 	end
 	local tint = resolved("KcrewUser").fg or resolved("DiagnosticInfo").fg
 	local user = (tint and normal) and { bg = mix(normal, tint, 0.12) } or { link = "CursorLine" }
-	local pipes = resolved("@punctuation.special.markdown").fg
-		or resolved("@punctuation.special").fg
-		or resolved("Delimiter").fg
-	local rule = pipes and { fg = pipes } or { link = "Delimiter" }
+	local faint = resolved("Comment").fg
+	local rule = faint and { fg = faint } or { link = "NonText" }
 	return { KcrewCodeBlock = block, KcrewCodeInline = inline, KcrewUserMessage = user, KcrewTableRule = rule }
 end
 

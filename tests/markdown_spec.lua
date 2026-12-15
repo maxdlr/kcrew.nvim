@@ -47,12 +47,10 @@ describe("kcrew.ui.markdown", function()
 	end)
 
 	describe("bot colors", function()
-		it("draws the table rules in the color of the pipes, never italic like a comment", function()
+		it("draws the table rules in the color of comments, without their italic", function()
 			vim.api.nvim_set_hl(0, "Comment", { fg = 0x777777, italic = true })
-			vim.api.nvim_set_hl(0, "@punctuation.special.markdown", { fg = 0x3366ff })
 			local rule = require("kcrew.ui.highlights").derive().KcrewTableRule
-			assert.are.same({ fg = 0x3366ff }, rule)
-			vim.api.nvim_set_hl(0, "@punctuation.special.markdown", {})
+			assert.are.same({ fg = 0x777777 }, rule)
 		end)
 
 		it("gives a bot always the same of the five colors", function()

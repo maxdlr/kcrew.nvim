@@ -423,15 +423,17 @@ With `input.layout = "split"` nothing of this applies.
                                                              *kcrew-bots-bar*
 Under a floating box, a bar shows the other bots that wait for you: an
 approval, a question or unread messages, the most urgent first, as `[ Case -
-approval ]`; what does not fit is counted (`+2`). Its title counts them and
+approval ]`, each in the color of its bot (`KcrewBot1` to `KcrewBot5`); what
+does not fit is counted (`+2`). Its title counts them and
 the conversations that run. The bot of the box is left out: what it waits for
 is in front of you. The bar is redrawn when the bots or the sessions change
 (no polling), and hidden when no other bot waits; the box moves up when it
 shows. In the bar:
 
-  <Tab> <S-Tab>   next / previous bot
+  <Tab> l <Right> w e   next bot
+  <S-Tab> h <Left> b ge previous bot
   <CR>            show that bot in the chat window and write to it
-  b               the bots picker (|:Kcrew| bots)
+  B               the bots picker (|:Kcrew| bots)
   <C-k> q <Esc>   back to the box
   ]b [b           next / previous bot, as in the box
   <C-h> <C-j> <C-l>  the window left, below, right of the chat window
@@ -714,9 +716,8 @@ lines: they add no line to the buffer and a yank does not copy them.
 warning).
 
 `KcrewTableRule` colors the virtual line drawn under each row of a table of
-an answer (`chat.table_row_lines`): the color of the pipes of the table
-(`@punctuation.special.markdown`, else `Delimiter`), never italic, computed
-when the colorscheme loads.
+an answer (`chat.table_row_lines`): the color of `Comment` without its italic
+(an italic `|` reads as `/`), computed when the colorscheme loads.
 
 The header of a bot's message takes one of five colors, `KcrewBot1` (link to
 `DiagnosticOk`), `KcrewBot2` (`DiagnosticInfo`), `KcrewBot3`
