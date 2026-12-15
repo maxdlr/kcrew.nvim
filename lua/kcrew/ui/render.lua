@@ -38,6 +38,8 @@ local UNKNOWN_WIDTH = 80
 ---@class KcrewRuleLine
 ---@field lnum integer 1-based
 ---@field above boolean Drawn above the line, else below it
+---@field text string? What is drawn, a full-width rule when absent
+---@field group string? Its highlight, `KcrewUserBorder` when absent
 
 ---@class KcrewOptionLine
 ---@field id string Message that carries the marker
@@ -55,6 +57,7 @@ local UNKNOWN_WIDTH = 80
 ---@field can_load boolean? "Load more" can still show some of them
 ---@field placeholder boolean? Reserve the place of the answer the bot is about to write
 ---@field markdown boolean? Align the tables of the assistant messages and report where their bodies are
+---@field table_row_lines boolean? Draw a virtual line under each row of those tables
 ---@field now integer? Epoch seconds
 ---@field width integer? Columns the pills of the options wrap to (80 by default)
 ---@field active_id (string|false)? Answer whose options are active, `false` for none; the last answer when absent
@@ -333,17 +336,27 @@ local function push_message(message, opts, now, builder)
 		local marker = role == "assistant" and not message.streaming and options.parse(message.text) or nil
 		local body = split(marker and marker.body or message.text)
 		local markdown_body = role == "assistant" and opts.markdown
+		local separators = {}
 		if markdown_body then
-			body = markdown.align_tables(body, opts.width)
+			body, separators = markdown.align_tables(body, opts.width)
+			if not opts.table_row_lines then
+				separators = {}
+			end
 		end
 		local first = #builder.lines + 1
 		local block_first
-		for _, line in ipairs(body) do
+		for position, line in ipairs(body) do
 			local is_fence = line:match("^%s*```") ~= nil
 			if is_fence and not block_first then
 				block_first = #builder.lines + 1
 			end
 			local lnum = push(builder, (role == "user" and line ~= "") and ("  " .. line) or line)
+			if separators[position] then
+				table.insert(
+					builder.rules,
+					{ lnum = lnum, above = false, text = separators[position], group = "KcrewTableRule" }
+				)
+			end
 			if not block_first then
 				mark_inline_code(builder, lnum)
 			end

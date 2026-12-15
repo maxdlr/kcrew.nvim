@@ -339,6 +339,7 @@ local function plan(buf, view)
 		can_load = chats.can_load_more(chat),
 		placeholder = chats.wants_placeholder(chat),
 		markdown = require("kcrew.config").get().chat.markdown,
+		table_row_lines = require("kcrew.config").get().chat.table_row_lines,
 		width = chat_width(buf),
 	}
 	local key = table.concat({
@@ -346,6 +347,7 @@ local function plan(buf, view)
 		opts.hidden,
 		tostring(opts.can_load),
 		tostring(opts.markdown),
+		tostring(opts.table_row_lines),
 		layout_key(opts.width),
 	}, "|")
 	return { chat = chat, list = list, opts = opts, key = key, active = render.active_id(list) }
@@ -706,8 +708,8 @@ function M.attach(buf, slug)
 	vim.bo[buf].buftype = "nofile"
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
-	vim.bo[buf].filetype = "kcrew"
 	vim.bo[buf].modifiable = false
+	vim.bo[buf].filetype = "kcrew"
 	pcall(vim.treesitter.language.register, "markdown", "kcrew")
 	pcall(vim.treesitter.start, buf, "markdown")
 	require("kcrew.ui.chat.keymaps").attach(buf)
@@ -780,6 +782,10 @@ function M.attach(buf, slug)
 		callback = function()
 			if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" and not require("kcrew.ui.focus").is_restoring() then
 				vim.cmd.stopinsert()
+			end
+			if #vim.api.nvim_buf_get_keymap(buf, "n") == 0 then
+				require("kcrew.log").warn("chat", "the keys of " .. slug .. " were missing: set again")
+				require("kcrew.ui.chat.keymaps").attach(buf)
 			end
 			if view_of(buf) and view_of(buf).rendered then
 				M.reload(buf)

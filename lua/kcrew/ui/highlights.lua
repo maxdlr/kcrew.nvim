@@ -10,6 +10,7 @@ M.LINKS = {
 	KcrewBotDim = "Comment",
 	KcrewUser = "DiagnosticInfo",
 	KcrewUserBorder = "KcrewUser",
+	KcrewTableRule = "Comment",
 	KcrewBot = "DiagnosticOk",
 	KcrewHeader = "Title",
 	KcrewFileRef = "Directory",

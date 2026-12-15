@@ -8,6 +8,7 @@ local notify = require("kcrew.notify").notify
 
 ---@class KcrewChatConfig
 ---@field markdown boolean Read the answers of the bots as markdown: aligned tables, highlighted code blocks
+---@field table_row_lines boolean A virtual line under each row of those tables (not in the text)
 ---@field poll_ms integer
 ---@field number boolean Line numbers in the left gutter of a conversation
 ---@field relativenumber boolean Relative numbers (with `number`, the current line shows its absolute number)
@@ -77,6 +78,7 @@ local defaults = {
 	history = { page = 100 },
 	chat = {
 		markdown = true,
+		table_row_lines = true,
 		poll_ms = 1000,
 		number = true,
 		relativenumber = true,
@@ -256,6 +258,7 @@ local SCHEMA = {
 	default_bot = text(),
 	["history.page"] = integer(1, 500),
 	["chat.markdown"] = kind("boolean"),
+	["chat.table_row_lines"] = kind("boolean"),
 	["chat.poll_ms"] = integer(250, 60000),
 	["chat.number"] = kind("boolean"),
 	["chat.relativenumber"] = kind("boolean"),

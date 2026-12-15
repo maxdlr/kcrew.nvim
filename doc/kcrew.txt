@@ -57,6 +57,7 @@ configures any other AI tool.
       history = { page = 100 },
       chat = {
         markdown = true,
+        table_row_lines = true,
         poll_ms = 1000,
         number = true,
         relativenumber = true,
@@ -117,6 +118,11 @@ raises.
                              cuts its lines. Tool calls, your messages,
                              approvals and questions stay plain text.
                              `false` keeps the text as the bot wrote it.
+`chat.table_row_lines`       Draw a line under each row of the tables of the
+                             answers, wrapped rows included (default
+                             `true`). The lines are virtual: a yank does not
+                             copy them and the markdown stays as written.
+                             Colored by `KcrewTableRule`.
 `chat.poll_ms`               Read cadence while a turn runs and the live
                              connection is down.
 `chat.number`, `chat.relativenumber`, `chat.signs`
@@ -706,6 +712,9 @@ in `KcrewUserBorder` (default link to `KcrewUser`). The rules are virtual
 lines: they add no line to the buffer and a yank does not copy them.
 `chat.layout` and `chat.bubble_margin` were removed and are ignored (with a
 warning).
+
+`KcrewTableRule` (default link to `Comment`) colors the virtual line drawn
+under each row of a table of an answer (`chat.table_row_lines`).
 
 `KcrewCodeBlock` paints the lines of a fenced block (fences included, to the
 right edge, over the background of your messages): its

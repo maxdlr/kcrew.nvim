@@ -166,7 +166,9 @@ end
 
 ---@param block string[] Consecutive table lines
 ---@param max_width integer? Columns of text of the window: a wider table gets its cells wrapped to fit
----@return string[]
+---@return string[] lines
+---@return integer[]? ends Position in `lines` of the last line of each row of the body
+---@return string? separator Line drawn under each row: the columns of the table, filled with dashes
 local function format_table(block, max_width)
 	local header, delimiter = cells_of(block[1]), block[2] and cells_of(block[2])
 	if not header or not delimiter or not is_delimiter(delimiter) then
@@ -239,19 +241,28 @@ local function format_table(block, max_width)
 		rule[column] = (side == "center" and ":" or "") .. string.rep("-", width - marks) .. (side ~= "left" and ":" or "")
 	end
 	table.insert(out, indent .. "| " .. table.concat(rule, " | ") .. " |")
+	local dashes = {}
+	for column = 1, columns do
+		dashes[column] = string.rep("-", widths[column])
+	end
+	local separator = indent .. "| " .. table.concat(dashes, " | ") .. " |"
+	local ends = {}
 	for position = 2, #rows do
 		vim.list_extend(out, lines_of(rows[position]))
+		table.insert(ends, #out)
 	end
-	return out
+	return out, ends, separator
 end
 
 ---Pads the cells of every markdown table so the columns line up, in the text and in ```md fences. A table whose
 ---delimiter row has not arrived yet (a streaming answer) and the content of the other fences are left as they are.
 ---@param lines string[]
 ---@param width integer? Columns of text of the window: a wider table has its cells wrapped, adding rows
----@return string[] The same lines in the same order; more of them when a table was wrapped
+---@return string[] lines The same lines in the same order; more of them when a table was wrapped
+---@return table<integer, string> separators By position in `lines` of the last line of a row: the line to draw
+---under it
 function M.align_tables(lines, width)
-	local out, fence, position = {}, nil, 1
+	local out, separators, fence, position = {}, {}, nil, 1
 	while position <= #lines do
 		local line = lines[position]
 		local ticks, info = line:match("^%s*(```+)%s*(.-)%s*$")
@@ -268,14 +279,19 @@ function M.align_tables(lines, width)
 			while lines[last + 1] and cells_of(lines[last + 1]) do
 				last = last + 1
 			end
-			vim.list_extend(out, format_table(vim.list_slice(lines, position, last), width))
+			local before = #out
+			local formatted, ends, separator = format_table(vim.list_slice(lines, position, last), width)
+			vim.list_extend(out, formatted)
+			for _, row_end in ipairs(ends or {}) do
+				separators[before + row_end] = separator
+			end
 			position = last + 1
 		else
 			table.insert(out, line)
 			position = position + 1
 		end
 	end
-	return out
+	return out, separators
 end
 
 ---Limits the markdown parser of a buffer to the given lines: the rest (tool output, your own messages) is not

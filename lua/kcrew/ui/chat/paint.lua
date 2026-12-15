@@ -45,7 +45,7 @@ end
 ---@param rule KcrewRuleLine
 local function put_rule(buf, rule)
 	vim.api.nvim_buf_set_extmark(buf, RULES, rule.lnum - 1, 0, {
-		virt_lines = { { { RULE, "KcrewUserBorder" } } },
+		virt_lines = { { { rule.text or RULE, rule.group or "KcrewUserBorder" } } },
 		virt_lines_above = rule.above,
 	})
 end

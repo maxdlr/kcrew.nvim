@@ -481,6 +481,16 @@ describe("kcrew.ui.chat", function()
 		assert.are.equal(mate, vim.api.nvim_get_current_buf())
 	end)
 
+	it("sets its keys again when the chat is entered without them", function()
+		local buf = open()
+		for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+			vim.api.nvim_buf_del_keymap(buf, "n", map.lhs)
+		end
+		vim.cmd("enew")
+		vim.api.nvim_set_current_buf(buf)
+		assert.are.equal("Kcrew: write a message", vim.fn.maparg("i", "n", false, true).desc)
+	end)
+
 	it("opens the input with o too", function()
 		open()
 		vim.api.nvim_feedkeys("o", "x", false)

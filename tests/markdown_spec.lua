@@ -46,6 +46,26 @@ describe("kcrew.ui.markdown", function()
 		end)
 	end)
 
+	describe("separators under the rows", function()
+		it("gives one under each row of the body, as wide as the table, none under the header", function()
+			local out, separators = markdown.align_tables({ "| a | b |", "|---|---|", "| 1 | 22 |", "| 3 | 4 |" })
+			assert.are.same({ [3] = "| --- | --- |", [4] = "| --- | --- |" }, separators)
+			assert.are.equal(vim.api.nvim_strwidth(out[3]), vim.api.nvim_strwidth(separators[3]))
+		end)
+
+		it("puts it under the last line of a wrapped row only", function()
+			local wide = { "| # | Point | Detail |", "|---|---|---|", "| 1 | short | aaaa bbbb cccc dddd eeee ffff |" }
+			local out, separators = markdown.align_tables(wide, 30)
+			assert.are.equal(5, #out)
+			assert.are.same({ 5 }, vim.tbl_keys(separators))
+		end)
+
+		it("gives none outside tables", function()
+			local _, separators = markdown.align_tables({ "text", "```lua", "| a |", "```" })
+			assert.are.same({}, separators)
+		end)
+	end)
+
 	describe("align_tables with the width of the window", function()
 		local wide = { "| # | Point | Detail |", "|---|---|---|", "| 1 | short | aaaa bbbb cccc dddd eeee ffff |" }
 
@@ -122,6 +142,31 @@ describe("kcrew.ui.markdown", function()
 			local out = build(false)
 			assert.are.same({}, out.markdown)
 			assert.are.equal("| 1 | 22222 |", out.lines[10])
+		end)
+
+		---@param out KcrewRendered
+		---@return KcrewRuleLine[]
+		local function table_rules(out)
+			return vim.tbl_filter(function(rule)
+				return rule.group == "KcrewTableRule"
+			end, out.rules)
+		end
+
+		it("draws a virtual line under the rows of the answer's tables when asked", function()
+			local out = render.build({ { id = "a", role = "assistant", raw_role = "assistant", text = text } }, {
+				bot_name = "Mate",
+				now = 0,
+				markdown = true,
+				table_row_lines = true,
+			})
+			local rules = table_rules(out)
+			assert.are.equal(1, #rules)
+			assert.are.equal("| 1   | 22222 |", out.lines[rules[1].lnum])
+			assert.are.same({ false, "| --- | ----- |" }, { rules[1].above, rules[1].text })
+		end)
+
+		it("draws none when the option is off", function()
+			assert.are.same({}, table_rules(build(true)))
 		end)
 	end)
 end)
