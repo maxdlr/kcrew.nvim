@@ -491,6 +491,26 @@ describe("kcrew.ui.chat", function()
 		assert.are.equal("Kcrew: write a message", vim.fn.maparg("i", "n", false, true).desc)
 	end)
 
+	it("maps <C-j> in Insert mode too, to the box like in Normal mode", function()
+		local buf = open()
+		local desc = vim.fn.maparg("<C-j>", "i", false, true).desc
+		assert.are.equal(vim.fn.maparg("<C-j>", "n", false, true).desc, desc)
+		assert.are.equal(1, vim.fn.maparg("<C-j>", "i", false, true).buffer)
+		assert.are.equal(buf, vim.api.nvim_get_current_buf())
+	end)
+
+	it("colors the headers of a bot with its own color", function()
+		local buf = open()
+		local group = require("kcrew.ui.highlights").for_bot("mate")
+		local found = false
+		for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ui.NAMESPACE, 0, -1, { details = true })) do
+			if mark[2] == 3 and mark[4].hl_group == group then
+				found = true
+			end
+		end
+		assert.is_true(found, vim.inspect(vim.api.nvim_buf_get_lines(buf, 0, 4, false)))
+	end)
+
 	it("opens the input with o too", function()
 		open()
 		vim.api.nvim_feedkeys("o", "x", false)

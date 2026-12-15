@@ -43,7 +43,7 @@ describe("kcrew.ui.render", function()
 	it("shows the date when the message is from another day", function()
 		local yesterday = NOW - 2 * 86400
 		local out = build({ message({ ts = yesterday }) })
-		assert.is_truthy(out.lines[1]:find(os.date("%m-%d %H:%M", yesterday), 1, true))
+		assert.is_truthy(out.lines[1]:find(os.date("%d/%m %H:%M", yesterday), 1, true))
 	end)
 
 	it("separates messages with a blank line and indexes their lines", function()

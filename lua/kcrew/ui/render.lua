@@ -50,6 +50,7 @@ local UNKNOWN_WIDTH = 80
 
 ---@class KcrewRenderOpts
 ---@field bot_name string
+---@field bot_group string? Highlight of the headers of the bot, `KcrewBot` when absent
 ---@field approval KcrewApproval? Tool call waiting for a decision
 ---@field question KcrewQuestionCard? Question waiting for an answer
 ---@field cards table<string, KcrewCard>? Full cards by id, when the gateway listed them
@@ -72,7 +73,7 @@ function M.time(ts, now)
 	if os.date("%Y-%m-%d", ts) == os.date("%Y-%m-%d", now) then
 		return tostring(os.date("%H:%M", ts))
 	end
-	return tostring(os.date("%m-%d %H:%M", ts))
+	return tostring(os.date("%d/%m %H:%M", ts))
 end
 
 ---@param value string
@@ -331,7 +332,7 @@ local function push_message(message, opts, now, builder)
 			head = head .. " · " .. message.via
 		end
 		head = vim.trim(head)
-		local head_lnum = push(builder, head, role == "user" and "KcrewUser" or "KcrewBot")
+		local head_lnum = push(builder, head, role == "user" and "KcrewUser" or opts.bot_group or "KcrewBot")
 		local background_at = #builder.marks + 1
 		local marker = role == "assistant" and not message.streaming and options.parse(message.text) or nil
 		local body = split(marker and marker.body or message.text)
@@ -511,7 +512,7 @@ function M.build(messages, opts, tail)
 			push(builder, "")
 		end
 		local first = #builder.lines + 1
-		push(builder, "▎ " .. opts.bot_name, "KcrewBot")
+		push(builder, "▎ " .. opts.bot_name, opts.bot_group or "KcrewBot")
 		push(builder, "  …", "KcrewNotice")
 		table.insert(
 			index,

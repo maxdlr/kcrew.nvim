@@ -256,7 +256,7 @@ end
 ---@return table[] segments
 function M.format_hit(hit)
 	local who = hit.role == "user" and "You" or "Bot"
-	local when = hit.ts and os.date("%m-%d %H:%M", hit.ts) or ""
+	local when = hit.ts and os.date("%d/%m %H:%M", hit.ts) or ""
 	return {
 		{ string.format("%-4s ", who), hit.role == "user" and "KcrewUser" or "KcrewBot" },
 		{ when .. "  ", "KcrewBotDim" },

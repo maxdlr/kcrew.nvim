@@ -53,7 +53,7 @@ function M.item_lines(item)
 		vim.list_extend(lines, { "", "Events" })
 		for _, event in ipairs(item.events) do
 			local kind = event.status ~= "" and (event.kind .. "/" .. event.status) or event.kind
-			local when = event.ts and os.date("%m-%d %H:%M", event.ts) or "--"
+			local when = event.ts and os.date("%d/%m %H:%M", event.ts) or "--"
 			table.insert(lines, string.format("%s  %s%s", when, kind, event.text ~= "" and (": " .. event.text) or ""))
 		end
 	end

@@ -46,6 +46,29 @@ describe("kcrew.ui.markdown", function()
 		end)
 	end)
 
+	describe("bot colors", function()
+		it("draws the table rules in the color of the pipes, never italic like a comment", function()
+			vim.api.nvim_set_hl(0, "Comment", { fg = 0x777777, italic = true })
+			vim.api.nvim_set_hl(0, "@punctuation.special.markdown", { fg = 0x3366ff })
+			local rule = require("kcrew.ui.highlights").derive().KcrewTableRule
+			assert.are.same({ fg = 0x3366ff }, rule)
+			vim.api.nvim_set_hl(0, "@punctuation.special.markdown", {})
+		end)
+
+		it("gives a bot always the same of the five colors", function()
+			local highlights = require("kcrew.ui.highlights")
+			local first = highlights.for_bot("nvimbuilder")
+			assert.are.equal(first, highlights.for_bot("nvimbuilder"))
+			assert.is_truthy(first:match("^KcrewBot[1-5]$"))
+			local seen = {}
+			for _, slug in ipairs({ "tars", "case", "mate", "nvimbuilder", "zed", "eve", "kip", "bob" }) do
+				seen[highlights.for_bot(slug)] = true
+			end
+			assert.is_true(vim.tbl_count(seen) >= 3)
+			assert.are.equal("KcrewBot", highlights.for_bot(nil))
+		end)
+	end)
+
 	describe("separators under the rows", function()
 		it("gives one under each row of the body, as wide as the table, none under the header", function()
 			local out, separators = markdown.align_tables({ "| a | b |", "|---|---|", "| 1 | 22 |", "| 3 | 4 |" })

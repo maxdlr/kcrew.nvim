@@ -713,8 +713,16 @@ lines: they add no line to the buffer and a yank does not copy them.
 `chat.layout` and `chat.bubble_margin` were removed and are ignored (with a
 warning).
 
-`KcrewTableRule` (default link to `Comment`) colors the virtual line drawn
-under each row of a table of an answer (`chat.table_row_lines`).
+`KcrewTableRule` colors the virtual line drawn under each row of a table of
+an answer (`chat.table_row_lines`): the color of the pipes of the table
+(`@punctuation.special.markdown`, else `Delimiter`), never italic, computed
+when the colorscheme loads.
+
+The header of a bot's message takes one of five colors, `KcrewBot1` (link to
+`DiagnosticOk`), `KcrewBot2` (`DiagnosticInfo`), `KcrewBot3`
+(`DiagnosticHint`), `KcrewBot4` (`DiagnosticWarn`) and `KcrewBot5`
+(`Special`), picked from its slug: a bot keeps its color across restarts, and
+two bots may share one. Dates older than today read `DD/MM HH:MM`.
 
 `KcrewCodeBlock` paints the lines of a fenced block (fences included, to the
 right edge, over the background of your messages): its

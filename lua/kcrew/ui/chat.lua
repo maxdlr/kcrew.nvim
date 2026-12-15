@@ -331,6 +331,7 @@ local function plan(buf, view)
 	local list = chats.display(chat)
 	local opts = {
 		bot_name = bot_name(view.slug),
+		bot_group = highlights.for_bot(view.slug),
 		now = os.time(),
 		approval = chat.approval,
 		question = chat.question,
