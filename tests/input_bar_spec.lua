@@ -275,6 +275,15 @@ describe("kcrew.ui.input.bar", function()
 			assert.are.equal(case_win, vim.w[current].kcrew_chat_win)
 		end)
 
+		it("opening a bot from the bar (the B list) shows it in the chat window, not in the bar", function()
+			local chat_win, _, win = with_bar()
+			vim.api.nvim_set_current_win(win)
+			local ok, err = pcall(ui.open, "case")
+			assert.is_true(ok, err)
+			assert.are.equal("case", ui.identity(vim.api.nvim_win_get_buf(chat_win)).key)
+			assert.are.equal("kcrewbar", vim.bo[vim.api.nvim_win_get_buf(win)].filetype)
+		end)
+
 		it("B opens the list of the bots", function()
 			local _, box = with_bar()
 			local opened = false

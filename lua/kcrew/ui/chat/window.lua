@@ -38,18 +38,35 @@ function M.close(slug)
 end
 
 ---@param win integer
----@return boolean True for the windows that only support the chat (the message input)
+---@return boolean True for the windows that only support the chat (the message box, the bar of waiting bots) and
+---for every floating window that does not show a chat (a picker, the strip): a chat never goes into them
 local function is_support_window(win)
-	local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
-	return name:find("kcrew://bot/[^/]+/input$") ~= nil
+	local buf = vim.api.nvim_win_get_buf(win)
+	if vim.api.nvim_buf_get_name(buf):find("^kcrew://.+/input$") or vim.bo[buf].filetype == "kcrewbar" then
+		return true
+	end
+	return vim.api.nvim_win_get_config(win).relative ~= "" and not view_of(buf)
 end
 
----Chat window to reuse: the current one, else one already showing a chat, else the first that is not a support window.
+---@param win integer A message box or its bar
+---@return integer? The chat window they belong to
+local function chat_window_of(win)
+	local box = require("kcrew.ui.input.bar").box_of(win) or win
+	local chat_win = vim.w[box].kcrew_chat_win
+	return chat_win and vim.api.nvim_win_is_valid(chat_win) and chat_win or nil
+end
+
+---Chat window to reuse: the current one, else the chat window of the box or bar you are in, else one already
+---showing a chat, else the first that is not a support window.
 ---@return integer
 function M.main()
 	local current = vim.api.nvim_get_current_win()
 	if not is_support_window(current) then
 		return current
+	end
+	local own = chat_window_of(current)
+	if own then
+		return own
 	end
 	local fallback
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
