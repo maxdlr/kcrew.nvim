@@ -16,7 +16,7 @@ It talks to the gateway the Kiro Crew desktop app runs on this machine
 - The Kiro Crew app, and `kirocrew` in the `PATH`
 - `curl`
 - [snacks.nvim](https://github.com/folke/snacks.nvim) (pickers)
-- [honcho.nvim](https://github.com/maxdlr/honcho.nvim) (menus, confirmations)
+- [honcho.nvim](https://github.com/maxdlr/honcho.nvim) with its `focus` and `float` parts (menus, confirmations)
 - Optional: [prs.nvim](https://github.com/maxdlr/prs.nvim) for `gb` / `K` on
   pull request links, `pngpaste` on macOS for image paste
 

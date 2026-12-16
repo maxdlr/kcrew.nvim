@@ -106,7 +106,7 @@ function M.decode_slots(payload)
 				dm = sessions.is_dm(row),
 				pending_approval = row.pending_approval == true,
 				needs_input = row.needs_input == true,
-				unread = text(row.unread_ts) ~= "",
+				unread = sessions.is_unread(row),
 				title = text(row.title),
 				started = row.running == true
 						and type(row.run_started_ts) == "number"

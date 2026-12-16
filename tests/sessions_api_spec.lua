@@ -62,6 +62,15 @@ describe("kcrew.api.sessions", function()
 			assert.are.equal("question", with({ needs_input = true, running = true }).state)
 			assert.are.equal("busy", with({ running = true }).state)
 			assert.is_true(with({ unread_ts = "2026-12-11T12:00:00+00:00" }).unread)
+			assert.is_false(
+				with({ unread_ts = "2026-12-11T12:00:00+00:00", last_read_ts = "2026-12-11T12:00:00+00:00" }).unread
+			)
+			assert.is_false(
+				with({ unread_ts = "2026-12-11T12:00:00.1+00:00", last_read_ts = "2026-12-11T12:00:05+00:00" }).unread
+			)
+			assert.is_true(
+				with({ unread_ts = "2026-12-11T12:00:06.5+00:00", last_read_ts = "2026-12-11T12:00:05.999999+00:00" }).unread
+			)
 			assert.are.equal("chat-1", with({}).title)
 			assert.are.equal(1796990400, with({}).last_active)
 		end)

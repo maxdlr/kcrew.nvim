@@ -41,36 +41,23 @@ function M.border_color()
 	return require("kcrew.config").get().menu.border_color
 end
 
----Every menu, dialog and prompt gives the focus back (window, cursor, mode) when it closes, unless what
----was chosen moved it on purpose: see `kcrew.ui.focus`.
+---Every menu, dialog and prompt gives the focus back (window, cursor, mode) when it closes: honcho does it
+---before the chosen action runs, so the action may move the focus on purpose.
 ---@param title string
 ---@param items table[]
 ---@param origin KcrewFocus? Where to give the focus back to, when it is not where the menu is opened
 function M.menu(title, items, origin)
-	local focus = require("kcrew.ui.focus")
-	local guard = focus.guard(origin)
-	require("honcho").menu(title, focus.wrap_items(guard, items), {
-		border_color = M.border_color(),
-		on_close = function()
-			guard:finish()
-		end,
-	})
+	local opts = { border_color = M.border_color() }
+	if origin then
+		require("honcho.focus").act(origin, require("honcho").menu, title, items, opts)
+		return
+	end
+	require("honcho").menu(title, items, opts)
 end
 
 ---@param spec table Spec of `honcho.confirm`
 function M.confirm(spec)
-	local focus = require("kcrew.ui.focus")
-	local guard = focus.guard()
-	require("honcho").confirm(vim.tbl_extend("force", { border_color = M.border_color() }, spec, {
-		on_confirm = guard:wrap(spec.on_confirm),
-		on_cancel = guard:wrap(spec.on_cancel),
-		on_close = function()
-			if spec.on_close then
-				spec.on_close()
-			end
-			guard:finish()
-		end,
-	}))
+	require("honcho").confirm(vim.tbl_extend("force", { border_color = M.border_color() }, spec))
 end
 
 ---@param title string
@@ -78,21 +65,11 @@ end
 ---@param opts table?
 ---@param on_done fun(values: any[])
 function M.choose(title, choices, opts, on_done)
-	local focus = require("kcrew.ui.focus")
-	local guard = focus.guard()
-	opts = opts or {}
 	require("honcho").choose(
 		title,
 		choices,
-		vim.tbl_extend("force", { border_color = M.border_color() }, opts, {
-			on_close = function()
-				if opts.on_close then
-					opts.on_close()
-				end
-				guard:finish()
-			end,
-		}),
-		guard:wrap(on_done)
+		vim.tbl_extend("force", { border_color = M.border_color() }, opts or {}),
+		on_done
 	)
 end
 

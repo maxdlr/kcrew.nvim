@@ -39,7 +39,7 @@ configures any other AI tool.
 
   - Neovim >= 0.10 (tested on 0.12)
   - snacks.nvim (pickers)
-  - honcho.nvim (menus and confirmations)
+  - honcho.nvim with its focus and float parts (menus, confirmations)
   - `curl`
   - `kirocrew` in the `PATH` of Neovim (used only to obtain a session token)
   - the Kiro Crew app (it owns the gateway); the plugin starts it for you

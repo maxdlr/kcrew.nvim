@@ -67,6 +67,44 @@ function M.is_dm(row)
 	return row.mode == "member" or text(row.key):sub(1, #M.DM_PREFIX) == M.DM_PREFIX
 end
 
+---@param value string `2026-12-11T12:25:48.398427+00:00`, as the gateway writes them (UTC)
+---@return number? seconds To compare two stamps of the gateway
+local function stamp(value)
+	local year, month, day, hour, min, sec, frac = value:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)(%.?%d*)")
+	if not year then
+		return nil
+	end
+	local seconds = os.time({
+		year = tonumber(year) --[[@as integer]],
+		month = tonumber(month) --[[@as integer]],
+		day = tonumber(day) --[[@as integer]],
+		hour = tonumber(hour),
+		min = tonumber(min),
+		sec = tonumber(sec),
+	})
+	return seconds + (tonumber("0" .. frac) or 0)
+end
+
+---The gateway gives the newest row that would badge the chat (`unread_ts`) and the last read written for it
+---(`last_read_ts`): the chat is unread only when that row is newer than the read, as the app decides.
+---@param row table
+---@return boolean
+function M.is_unread(row)
+	local unread = text(row.unread_ts)
+	if unread == "" then
+		return false
+	end
+	local read = text(row.last_read_ts)
+	if read == "" then
+		return true
+	end
+	local unread_at, read_at = stamp(unread), stamp(read)
+	if not unread_at or not read_at then
+		return unread > read
+	end
+	return unread_at > read_at
+end
+
 ---@param row any One row of `GET /api/chat/slots`
 ---@return KcrewSession? session Nil for a bot's DM or an unreadable row
 function M.decode_session(row)
@@ -89,7 +127,7 @@ function M.decode_session(row)
 		agent_kind = text(row.agent_kind),
 		model = text(row.model),
 		state = state,
-		unread = text(row.unread_ts) ~= "",
+		unread = M.is_unread(row),
 		last_message = text(row.last_message),
 		last_active = iso.parse(row.last_activity_ts) or iso.parse(row.last_ts),
 		history_key = text(row.history_key) ~= "" and text(row.history_key) or ("dashboard:" .. row.key),

@@ -159,6 +159,16 @@ describe("running indicator", function()
 				{ key = "i", title = "Idle", running = false, run_started_ts = 1796993631.088, unread_ts = "" },
 			})
 			assert.are.equal("member-mate.x", slots.k.created_by)
+			local read = require("kcrew.api.members").decode_slots({
+				{
+					key = "r",
+					unread_ts = "2026-12-11T12:25:48.398427+00:00",
+					last_read_ts = "2026-12-11T12:25:48.398427+00:00",
+				},
+				{ key = "u", unread_ts = "2026-12-11T12:30:00+00:00", last_read_ts = "2026-12-11T12:25:48.398427+00:00" },
+			})
+			assert.is_false(read.r.unread)
+			assert.is_true(read.u.unread)
 			assert.are.equal("", slots.i.created_by)
 			assert.are.equal("Work", slots.k.title)
 			assert.are.equal(1796993631, slots.k.started)

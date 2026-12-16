@@ -120,7 +120,7 @@ describe("kcrew.api.members", function()
 			end, vim.tbl_keys(slots))[1]
 			assert.is_truthy(mate)
 			assert.is_false(slots[mate].pending_approval)
-			assert.is_true(slots[mate].unread)
+			assert.is_false(slots[mate].unread, "read: unread_ts equals last_read_ts in the capture")
 		end)
 
 		it("tells a bot's own chat from a conversation of its own", function()
@@ -211,7 +211,7 @@ describe("kcrew.api.members", function()
 			assert.is_nil(err)
 			assert.are.equal(2, #bots)
 			assert.are.equal("mate", bots[2].slug)
-			assert.is_true(bots[2].unread)
+			assert.is_false(bots[2].unread)
 			assert.are.same({ skipped = 0, partial = false }, meta)
 		end)
 

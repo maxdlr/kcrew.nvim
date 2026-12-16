@@ -17,7 +17,10 @@ function M.honcho_problem()
 	end
 	local version = honcho.api_version
 	if type(version) == "number" and version >= M.HONCHO_API then
-		return nil
+		if type(honcho.has) == "function" and honcho.has("focus") and honcho.has("float") then
+			return nil
+		end
+		return "honcho.nvim has no focus and float parts: update maxdlr/honcho.nvim"
 	end
 	return string.format(
 		"honcho.nvim API v%s is older than the v%d kcrew needs: update maxdlr/honcho.nvim",
