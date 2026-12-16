@@ -790,6 +790,24 @@ vim.api.nvim_create_autocmd("WinScrolled", {
 	end,
 })
 
+local cursor_clear_waits = false
+
+---A cursor moved into the rows the box covers scrolls the view, once for a burst of moves, after it.
+vim.api.nvim_create_autocmd("CursorMoved", {
+	group = vim.api.nvim_create_augroup("kcrew_input_clear_cursor", { clear = true }),
+	callback = function()
+		local win = vim.api.nvim_get_current_win()
+		if cursor_clear_waits or not float.of_chat(win) then
+			return
+		end
+		cursor_clear_waits = true
+		vim.schedule(function()
+			cursor_clear_waits = false
+			float.clear_cursor(win)
+		end)
+	end,
+})
+
 vim.api.nvim_create_autocmd({ "BufWinEnter", "WinClosed" }, {
 	group = vim.api.nvim_create_augroup("kcrew_input_sync", { clear = true }),
 	callback = function()

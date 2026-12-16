@@ -133,6 +133,78 @@ function M.keep_visible(win)
 	end
 end
 
+---True while a mouse drag runs: a selection is being made, the view is not ours to move.
+local dragging = false
+
+---Sets the drag flag (tests: a headless run never types a key).
+---@param value boolean
+function M._set_dragging(value)
+	dragging = value
+end
+
+vim.on_key(function(_, typed)
+	if typed == nil or typed == "" then
+		return
+	end
+	local was = dragging
+	dragging = vim.fn.keytrans(typed) == "<LeftDrag>"
+	if was and not dragging then
+		vim.schedule(function()
+			M.clear_cursor(vim.api.nvim_get_current_win())
+		end)
+	end
+end, vim.api.nvim_create_namespace("kcrew_input_drag"))
+
+---The chat cursor never sits on a row the box, its bar or the activity strip cover: when it does (a scrolled-up
+---chat, a cursor moved down, a box that grew), the view scrolls down by whole lines, just enough, so the cursor
+---is right above them. The cursor never moves. Skipped in terminal mode and during a mouse drag. Runs again only
+---when the view, the cursor or the covered rows changed.
+---shortcut: a cursor line taller than the visible rows is not scrolled inside itself (`skipcol`); upgrade if a
+---single wrapped line must be followed.
+---@param win integer Chat window
+function M.clear_cursor(win)
+	if dragging or not vim.api.nvim_win_is_valid(win) or vim.api.nvim_get_mode().mode:sub(1, 1) == "t" then
+		return
+	end
+	local box = M.of_chat(win)
+	if not box then
+		return
+	end
+	local covered = vim.api.nvim_win_get_height(box)
+		+ 1
+		+ require("kcrew.ui.activity").rows(win)
+		+ require("kcrew.ui.input.bar").rows(box)
+	local free = vim.api.nvim_win_get_height(win) - covered
+	if free < 1 then
+		return
+	end
+	local info = vim.fn.getwininfo(win)[1]
+	local cursor = vim.api.nvim_win_get_cursor(win)
+	local stamp = table.concat({ info.topline, cursor[1], cursor[2], covered, free, info.height }, "|")
+	if stamp == vim.w[win].kcrew_clear_stamp then
+		return
+	end
+	vim.w[win].kcrew_clear_stamp = stamp
+	vim.api.nvim_win_call(win, function()
+		local excess = vim.fn.winline() - free
+		local top, removed = info.topline, 0
+		while removed < excess and top < cursor[1] do
+			local last = vim.fn.foldclosedend(top)
+			last = last > 0 and last or top
+			if last >= cursor[1] then
+				break
+			end
+			removed = removed + vim.api.nvim_win_text_height(win, { start_row = top - 1, end_row = last - 1 }).all
+			top = last + 1
+		end
+		if removed > 0 then
+			vim.fn.winrestview({ topline = top })
+		end
+	end)
+	vim.w[win].kcrew_clear_stamp =
+		table.concat({ vim.fn.getwininfo(win)[1].topline, cursor[1], cursor[2], covered, free, info.height }, "|")
+end
+
 ---Reserves under the last line of a chat the room of the box that floats over it, so no message is ever hidden.
 ---@param buf integer Chat buffer
 function M.pad(buf)
@@ -166,6 +238,7 @@ function M.pad(buf)
 	end
 	for _, win in ipairs(wins) do
 		M.keep_visible(win)
+		M.clear_cursor(win)
 	end
 end
 
@@ -212,6 +285,7 @@ function M.follow(win)
 			vim.b[buf].kcrew_input = { buf = box_buf, win = box }
 			input.fit(box_buf)
 			M.keep_visible(win)
+			M.clear_cursor(win)
 			return
 		end
 	end

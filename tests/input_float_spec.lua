@@ -679,6 +679,209 @@ describe("kcrew.ui.input floating over its chat window", function()
 		end)
 	end)
 
+	describe("cursor clear of the box", function()
+		---@param win integer
+		---@return integer
+		local function winline(win)
+			return vim.api.nvim_win_call(win, vim.fn.winline)
+		end
+
+		---@param win integer
+		---@param box integer
+		---@return integer Rows of the chat window the box and its bar do not cover
+		local function free(win, box)
+			local bar = require("kcrew.ui.input.bar")
+			return vim.api.nvim_win_get_height(win) - (vim.api.nvim_win_get_height(box) + 1 + bar.rows(box))
+		end
+
+		---@param win integer
+		---@return integer
+		local function topline(win)
+			return vim.fn.getwininfo(win)[1].topline
+		end
+
+		---@param win integer
+		---@param rows integer
+		---@return integer Last line of the chat whose end is on screen row `rows` or above (view at the top)
+		local function line_at(win, rows)
+			local buf = vim.api.nvim_win_get_buf(win)
+			local last = 1
+			for line = 1, vim.api.nvim_buf_line_count(buf) do
+				local height = vim.api.nvim_win_text_height(win, { start_row = 0, end_row = line - 1 }).all
+				if height > rows then
+					break
+				end
+				last = line
+			end
+			return last
+		end
+
+		---@param win integer
+		---@param box integer
+		---@return integer A line that starts on a row the box covers, still inside the window
+		local function covered_line(win, box)
+			return line_at(win, free(win, box)) + 2
+		end
+
+		---Moves the cursor as `j` would, then lets the coalesced CursorMoved batch run.
+		---@param win integer
+		---@param line integer
+		local function go(win, line)
+			vim.api.nvim_set_current_win(win)
+			vim.api.nvim_win_set_cursor(win, { line, 0 })
+			vim.api.nvim_exec_autocmds("CursorMoved", { modeline = false })
+			vim.wait(30, function()
+				return false
+			end)
+		end
+
+		---@return integer win
+		---@return integer box
+		local function scrolled_up()
+			local win = open_chat("mate")
+			local box = open_box(win)
+			go(win, 1)
+			vim.cmd("redraw")
+			assert.are.equal(1, topline(win))
+			return win, box
+		end
+
+		it("j into the covered rows scrolls the view down; the cursor stays on its line", function()
+			local win, box = scrolled_up()
+			local rows = free(win, box)
+			local line = covered_line(win, box)
+			go(win, line)
+			assert.are.same({ line, 0 }, vim.api.nvim_win_get_cursor(win))
+			assert.is_true(winline(win) <= rows)
+			assert.is_true(topline(win) > 1)
+		end)
+
+		it("sits right above the box, not higher", function()
+			local win, box = scrolled_up()
+			local rows = free(win, box)
+			go(win, covered_line(win, box))
+			assert.is_true(winline(win) <= rows and winline(win) > rows - 3, "cursor on row " .. winline(win))
+		end)
+
+		it("a cursor above the box does not scroll the view", function()
+			local win, box = scrolled_up()
+			go(win, line_at(win, free(win, box) - 1))
+			assert.are.equal(1, topline(win))
+		end)
+
+		it("G puts the last line above the box", function()
+			local win, box = scrolled_up()
+			vim.api.nvim_win_call(win, function()
+				vim.cmd("normal! G")
+			end)
+			vim.api.nvim_exec_autocmds("CursorMoved", { modeline = false })
+			vim.wait(30, function()
+				return false
+			end)
+			local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+			assert.are.same({ last, 0 }, vim.api.nvim_win_get_cursor(win))
+			assert.is_true(winline(win) <= free(win, box))
+		end)
+
+		it("a box that grows over the cursor scrolls the view; the cursor stays", function()
+			local win, box = scrolled_up()
+			local line = line_at(win, free(win, box) - 1)
+			go(win, line)
+			local buf = vim.api.nvim_win_get_buf(box)
+			local lines = {}
+			for number = 1, 12 do
+				lines[number] = "line " .. number
+			end
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+			vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+			assert.are.same({ line, 0 }, vim.api.nvim_win_get_cursor(win))
+			assert.is_true(winline(win) <= free(win, box))
+			assert.is_true(topline(win) > 1)
+		end)
+
+		it("a wrapped long line counts every screen row it takes", function()
+			local win, box = scrolled_up()
+			local buf = vim.api.nvim_win_get_buf(win)
+			vim.bo[buf].modifiable = true
+			vim.api.nvim_buf_set_lines(buf, 3, 4, false, { string.rep("word ", 60) })
+			vim.bo[buf].modifiable = false
+			vim.wo[win].wrap = true
+			local rows = free(win, box)
+			local line = covered_line(win, box)
+			go(win, line)
+			assert.are.same({ line, 0 }, vim.api.nvim_win_get_cursor(win))
+			assert.is_true(winline(win) <= rows)
+			assert.is_true(topline(win) > 1)
+		end)
+
+		it("counts the bar of waiting bots as covered", function()
+			local win, box = scrolled_up()
+			local bar = require("kcrew.ui.input.bar")
+			local rows = bar.rows
+			bar.rows = function()
+				return 2
+			end
+			local line = covered_line(win, box)
+			go(win, line)
+			assert.is_true(winline(win) <= free(win, box))
+			bar.rows = rows
+			assert.are.same({ line, 0 }, vim.api.nvim_win_get_cursor(win))
+		end)
+
+		it("is skipped in terminal mode", function()
+			local win, box = scrolled_up()
+			local real = vim.api.nvim_get_mode
+			rawset(vim.api, "nvim_get_mode", function()
+				return { mode = "t", blocking = false }
+			end)
+			go(win, covered_line(win, box))
+			rawset(vim.api, "nvim_get_mode", real)
+			assert.are.equal(1, topline(win))
+		end)
+
+		it("does not fight a mouse drag, and scrolls when it ends", function()
+			local win, box = scrolled_up()
+			float._set_dragging(true)
+			go(win, covered_line(win, box))
+			assert.are.equal(1, topline(win))
+			float._set_dragging(false)
+			float.clear_cursor(win)
+			assert.is_true(winline(win) <= free(win, box))
+		end)
+
+		it("scrolls once for a burst of moves", function()
+			local win, box = scrolled_up()
+			local rows = free(win, box)
+			local base = covered_line(win, box)
+			local real = vim.fn.winrestview
+			local count = 0
+			vim.fn.winrestview = function(...)
+				count = count + 1
+				return real(...)
+			end
+			vim.api.nvim_set_current_win(win)
+			for step = 1, 3 do
+				vim.api.nvim_win_set_cursor(win, { base + step - 1, 0 })
+				vim.api.nvim_exec_autocmds("CursorMoved", { modeline = false })
+			end
+			vim.wait(30, function()
+				return false
+			end)
+			vim.fn.winrestview = real
+			assert.are.equal(1, count)
+			assert.is_true(winline(win) <= rows)
+		end)
+
+		it("gives focus back as it was: the chat window, its cursor and mode", function()
+			local win, box = scrolled_up()
+			local line = covered_line(win, box)
+			go(win, line)
+			assert.are.equal(win, vim.api.nvim_get_current_win())
+			assert.are.same({ line, 0 }, vim.api.nvim_win_get_cursor(win))
+			assert.are.equal("n", vim.api.nvim_get_mode().mode)
+		end)
+	end)
+
 	describe("with input.layout = split", function()
 		it("keeps the box as a split under the chat", function()
 			require("kcrew.config").setup({ input = { layout = "split" } })
